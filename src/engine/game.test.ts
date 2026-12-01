@@ -150,6 +150,42 @@ describe('passing the computer', () => {
   })
 })
 
+describe('looking at a hand (Morgans, Big News)', () => {
+  it('the looker sees the hand without a hand-off, acts on one card, and the owner draws', () => {
+    let s = started()
+    const me = s.holder
+    const foe = (1 - me) as P
+    const before = hand(s, foe).length
+    s = act(s, { type: 'game/lookAtHand', target: foe })
+    expect(s.screen).toBe('table')
+    expect(s.holder).toBe(me)
+    const target = hand(s, foe)[0]!
+    expect(visibleTo(s, me, target)).toBe(true)
+    const topBefore = lib(s, foe)[0]
+    s = act(s, { type: 'game/actOnHandCard', iid: target, to: 'libraryBottom', thenDraw: true })
+    expect(lib(s, foe).at(-1)).toBe(target)
+    expect(hand(s, foe)).toHaveLength(before)
+    expect(hand(s, foe)).toContain(topBefore)
+    expect(s.privateView).toBeNull()
+    expect(visibleTo(s, me, hand(s, foe)[0]!)).toBe(false)
+    expect(s.log.at(-1)!.text).toBe(
+      `${s.players[me].name} put ${instanceName(s.cards[target]!, index)} from ${s.players[foe].name}'s hand on the bottom of ${s.players[foe].name}'s library; ${s.players[foe].name} drew a card`,
+    )
+    expect(checkIntegrity(s)).toEqual([])
+  })
+
+  it('refuses cards outside that hand and actions without a look', () => {
+    let s = started()
+    const foe = (1 - s.holder) as P
+    const mine = hand(s, s.holder)[0]!
+    expect(act(s, { type: 'game/actOnHandCard', iid: hand(s, foe)[0]!, to: 'graveyard' })).toBe(s)
+    s = act(s, { type: 'game/lookAtHand', target: foe })
+    expect(act(s, { type: 'game/actOnHandCard', iid: mine, to: 'graveyard' })).toBe(s)
+    s = act(s, { type: 'game/actOnHandCard', iid: hand(s, foe)[0]!, to: 'graveyard' })
+    expect(s.players[foe].zones.graveyard).toHaveLength(1)
+  })
+})
+
 describe('card actions', () => {
   it('tap, counters, notes and the no-untap flag; untap step skips flagged cards once', () => {
     let s = started()

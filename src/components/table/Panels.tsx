@@ -446,19 +446,29 @@ export function ArrangePanel({
   )
 }
 
+const LAND_TYPES = ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest']
+const SEARCH_CHIPS = ['Land', 'Basic', ...LAND_TYPES, 'Creature', 'Artifact', 'Equipment']
+
 export function SearchPanel({ game, player, onClose }: { game: GameState; player: P; onClose: () => void }) {
   const dispatch = useDispatch()
   const cards = useCards()
   const [q, setQ] = useState('')
   const [chosen, setChosen] = useState<string | null>(null)
   const [shuffleAfter, setShuffleAfter] = useState(true)
+  const [chips, setChips] = useState<string[]>([])
   const list = useMemo(() => {
     const lib = game.players[player].zones.library.map((i) => game.cards[i]!)
     const term = q.trim().toLowerCase()
+    // Chips in the same group are "or" (Swamp or Mountain); groups combine with the text box.
+    const types = chips.filter((c) => !LAND_TYPES.includes(c))
+    const lands = chips.filter((c) => LAND_TYPES.includes(c))
+    const has = (type: string, word: string) => new RegExp(`\\b${word}\\b`).test(type)
     return lib
       .filter((c) => !term || `${instanceName(c, cards)} ${instanceType(c, cards)}`.toLowerCase().includes(term))
+      .filter((c) => !types.length || types.some((t) => has(instanceType(c, cards), t)))
+      .filter((c) => !lands.length || lands.some((t) => has(instanceType(c, cards), t)))
       .sort((a, b) => instanceName(a, cards).localeCompare(instanceName(b, cards)))
-  }, [game, player, q, cards])
+  }, [game, player, q, cards, chips])
   const go = (to: 'hand' | 'battlefield' | 'graveyard' | 'top') => {
     if (!chosen) return
     dispatch({ type: 'game/search', iid: chosen, to, shuffle: shuffleAfter })
@@ -473,7 +483,23 @@ export function SearchPanel({ game, player, onClose }: { game: GameState; player
           Shuffle after
         </label>
       </div>
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(80px,1fr))] gap-2">
+      <div role="group" aria-label="Quick filters" className="mb-2 flex flex-wrap gap-1">
+        {SEARCH_CHIPS.map((chip) => (
+          <button
+            key={chip}
+            type="button"
+            aria-pressed={chips.includes(chip)}
+            onClick={() => setChips(chips.includes(chip) ? chips.filter((x) => x !== chip) : [...chips, chip])}
+            className={chips.includes(chip) ? sheetPrimary : sheetBtn}
+          >
+            {chip === 'Land' ? 'Lands' : chip === 'Basic' ? 'Basics' : chip}
+          </button>
+        ))}
+        <span data-testid="search-count" className="min-h-11 content-center px-2 text-sm text-slate-400">
+          {list.length} card{list.length === 1 ? '' : 's'}
+        </span>
+      </div>
+      <div data-testid="search-results" className="grid grid-cols-[repeat(auto-fill,minmax(80px,1fr))] gap-2">
         {list.map((c) => (
           <button
             key={c.iid}
@@ -586,6 +612,9 @@ export function MoreSheet({ game, onClose, onToken }: { game: GameState; onClose
             <button type="button" className={sheetBtn} onClick={() => run({ type: 'game/revealHand' })}>
               Reveal my hand to {game.players[other(me)].name}
             </button>
+            <button type="button" className={sheetBtn} onClick={() => run({ type: 'game/lookAtHand', target: other(me) })}>
+              Look at {game.players[other(me)].name}’s hand…
+            </button>
             <button type="button" className={sheetBtn} onClick={() => run({ type: 'game/controlNextTurn' })}>
               Control {game.players[other(me)].name}’s next turn
             </button>
@@ -634,20 +663,49 @@ export function LogSheet({ game, onClose }: { game: GameState; onClose: () => vo
 
 /** A hand revealed to the opponent (Brook), after a pass screen. */
 export function RevealedHand({ game, onDone }: { game: GameState; onDone: () => void }) {
+  const dispatch = useDispatch()
+  const cards = useCards()
   const pv = game.privateView
   const [zoom, setZoom] = useState<string | null>(null)
+  const [chosen, setChosen] = useState<string | null>(null)
   if (!pv || pv.kind !== 'hand') return null
+  const owner = game.players[pv.owner].name
   const handIids = game.players[pv.owner].zones.hand
+  const act = (to: 'libraryBottom' | 'graveyard' | 'exile', thenDraw = false) =>
+    chosen && dispatch({ type: 'game/actOnHandCard', iid: chosen, to, thenDraw })
   return (
-    <Sheet title={`${game.players[pv.owner].name}’s hand`} wide testId="revealed-hand">
+    <Sheet title={`${owner}’s hand`} wide testId="revealed-hand">
+      {pv.act && <p className="mb-2 text-sm text-slate-300">Tap a card to choose it, or just look and press Done.</p>}
       <div className="grid grid-cols-[repeat(auto-fill,minmax(90px,1fr))] gap-2">
         {handIids.map((iid) => (
-          <Thumb key={iid} c={game.cards[iid]!} visible={visibleTo(game, pv.viewer, iid)} className="w-full" onClick={() => setZoom(iid)} />
+          <div key={iid} className={`rounded-[5%] ${chosen === iid ? 'ring-4 ring-amber-400' : ''}`}>
+            <Thumb c={game.cards[iid]!} visible={visibleTo(game, pv.viewer, iid)} className="w-full" onClick={() => (pv.act ? setChosen(chosen === iid ? null : iid) : setZoom(iid))} />
+          </div>
         ))}
         {!handIids.length && <p className="text-slate-400">Their hand is empty.</p>}
       </div>
+      {pv.act && (
+        <div data-testid="hand-actions" className="mt-3 flex flex-wrap items-center gap-1.5">
+          <span className="min-h-11 flex-1 content-center text-sm text-slate-300">{chosen ? instanceName(game.cards[chosen]!, cards) : 'No card chosen'}</span>
+          <button type="button" disabled={!chosen} className={sheetPrimary} onClick={() => act('libraryBottom', true)}>
+            Bottom of library, {owner} draws
+          </button>
+          <button type="button" disabled={!chosen} className={sheetBtn} onClick={() => act('libraryBottom')}>
+            Bottom of library
+          </button>
+          <button type="button" disabled={!chosen} className={sheetBtn} onClick={() => act('graveyard')}>
+            Discard
+          </button>
+          <button type="button" disabled={!chosen} className={sheetBtn} onClick={() => act('exile')}>
+            Exile
+          </button>
+          <button type="button" disabled={!chosen} className={sheetBtn} onClick={() => setZoom(chosen)}>
+            Zoom
+          </button>
+        </div>
+      )}
       <button type="button" className={`${sheetPrimary} mt-3 w-full`} onClick={onDone}>
-        Done — pass back to {game.players[pv.owner].name}
+        {pv.act ? 'Done' : `Done — pass back to ${owner}`}
       </button>
       <TableZoom game={game} iid={zoom} viewer={pv.viewer} onClose={() => setZoom(null)} />
     </Sheet>

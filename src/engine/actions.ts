@@ -72,6 +72,9 @@ export type GameAction =
   | { type: 'game/offerTopLook'; owner: P; n: number }
   | { type: 'game/revealHand' }
   | { type: 'game/closePrivate' }
+  /** Look at another player's hand, privately, with the option to act on one card. */
+  | { type: 'game/lookAtHand'; target: P }
+  | { type: 'game/actOnHandCard'; iid: string; to: 'libraryBottom' | 'graveyard' | 'exile'; thenDraw?: boolean }
   // shared
   | { type: 'game/wheel'; replaceOpponentDraws?: boolean; treasure?: TokenSpec }
   | { type: 'game/coin' }

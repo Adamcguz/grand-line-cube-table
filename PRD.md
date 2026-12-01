@@ -206,6 +206,26 @@ Two players share one screen and pass the computer back and forth; the app shows
 - Test sizes: 844×390 (iPhone 14 landscape) and 1180×820 (iPad landscape).
 - Installable as a home-screen app (PWA) so it opens full screen without the browser bar.
 
+## Card scripts (cards that work as written)
+
+Each of the 540 cards can carry a script that makes its abilities do what the text says. The players stay in charge: scripts carry out effects and ask for choices, but they never stop a play, and the manual table actions above stay available for anything a script doesn't cover. Only these 540 cards are supported; no outside cards or general Magic rules are needed.
+
+**What players see**
+
+- A card's menu lists its abilities as buttons with their cost. Casting a spell asks for its targets; the effect runs when the spell resolves.
+- Choices appear as prompts: legal targets light up on the table; other choices (cards from a hand, library or graveyard, modes, yes/no, numbers, divided damage, piles, order) open a sheet. If the other player must decide (Brook's sacrifice, Morgans' Exclusive Scoop piles), the computer passes to them behind a pass screen and comes back afterward.
+- Cards offered from a hand or library are shown only to the player choosing.
+- Look at a player's hand and act on one card from it (Morgans, Big News: bottom of the library, then they draw).
+- Search has quick filters for lands, basics and each land type (fetch lands such as Florian Triangle).
+
+**Rules the scripts follow**
+
+- **Triggers:** when a scripted card's trigger happens, it resolves on its own if it needs no choices (logged, and Undo takes it back). "May" abilities and anything needing a choice wait as a prompt with Resolve / Skip. Delayed triggers ("at the beginning of the next end step") fire at the right time. Replacement effects (Impel Down Jailer) are offered as a prompt when their event happens.
+- **Mana:** honor system. Mana costs are shown and players tap their own lands. Other costs ({T}, sacrifice, pay life, remove counters, discard, exile from a graveyard) are paid by the button.
+- **Ongoing effects:** cards show their current power, toughness and keywords (equipment, "+1/+0 for each other Pirate", Haki, counters, pumps until end of turn). Restrictions ("can't block", "can't be blocked by creatures with lesser power") are shown as reminders, not enforced.
+- **Combat damage:** after blocks, the app proposes the damage from current power and toughness (first strike, double strike, deathtouch, lifelink, trample, Haki against Intangible). Players confirm or edit it; then the app offers which creatures died, and their death triggers follow.
+- **Coverage and data changes:** every card shows "Scripted" or "Manual". Each script records the rules text it was written for; if `cards.json` changes a card's text, a test flags that script for review.
+
 ## Tech stack and architecture
 
 A single React app runs entirely in the browser: no server, no accounts, and all draft, deck and game state saved locally so it survives a refresh.
@@ -242,16 +262,19 @@ Every action goes through one reducer, so undo, the log and saving all fall out 
 
 ## Milestones and acceptance criteria
 
-Build in four milestones, each usable on its own; hand Claude Code one milestone at a time and test before moving on.
+Build in milestones, each usable on its own; hand Claude Code one milestone at a time and test before moving on. Milestones 5 and 6 were added after v1 shipped.
 
 1. **Foundation** — Vite app, `cards.json` loader, card image component with full-size zoom, card browser with search and filters, IndexedDB saving. *Done when* all 540 cards display with correct art and the zoom shows the whole card.
 2. **Draft** — draft setup, pack generation with Power packs, pick screen, bots, pass screen between human drafters. *Done when* two humans and six bots finish a draft on one computer; bots end in two colors; no card repeats; the Power rule holds; neither human's picks show on the other's turn; closing and reopening the tab resumes the draft.
 3. **Deck building** — pool view, deck and sideboard, basics, companion check, import and export. *Done when* a Kureha deck with a 3-drop permanent can't be locked, and exported text re-imports identically.
 4. **Play table** — zones, card actions, library and shared actions, pass screen, response hand-off, phases, log, undo, best-of-three. *Done when* a Playwright test shows the non-holder's hand never renders face up, and a full game from the playtests (Kureha vs Thriller Bark) can be played start to finish.
+5. **Card scripts: framework and playtest decks** — the ability engine (effects, targets, choices, triggers, ongoing effects, combat damage and deaths), search quick filters, looking at a hand, and scripts for the 54 cards in the Kureha and Thriller Bark decks plus both Morgans cards. *Done when* each of those cards resolves as written through its abilities with a test; a Kureha vs Thriller Bark game plays through the UI using the scripts with the hidden-hand check passing after every step; and every unscripted card still works through the manual table.
+6. **Card scripts: the rest of the cube** — the remaining cards in batches by color (white, blue, black, red, green, multicolor, artifacts, lands). *Done when* every card is scripted, or listed as manual with the reason, and every scripted card has a test.
 
 **Decisions**
 
 - **Hosting:** published to GitHub Pages, and every screen must work on a phone in landscape.
-- **Bot opponents:** not in v1. Bots that play need either a full rules engine for all 540 custom cards (very large) or a Claude-powered opponent that reads the table and picks actions through the Claude API, the way the playtests worked (v2, needs your own API key entered in settings).
+- **Bot opponents:** not in v1. Bots that play need either a full rules engine for all 540 custom cards (very large) or a Claude-powered opponent that reads the table and picks actions through the Claude API, the way the playtests worked (v2, needs your own API key entered in settings). The card scripts (Milestones 5 and 6) are a stepping stone: they describe each card's abilities in a form a future engine or opponent can use.
+- **Card behaviour:** scripts carry out each card's text, but the players stay in charge (no priority enforcement, mana on the honor system), so one shared computer stays quick to pass back and forth.
 - **Pure reducers:** required, so a server for online play can be added later without a rewrite.
 - **Draft formats:** booster draft only for v1.

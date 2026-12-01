@@ -80,7 +80,7 @@ export type Stage = 'choosePlayDraw' | 'mulligan' | 'playing' | 'over'
 
 export type PrivateView =
   | { kind: 'topLook'; viewer: P; owner: P; iids: string[] }
-  | { kind: 'hand'; viewer: P; owner: P }
+  | { kind: 'hand'; viewer: P; owner: P; /** The viewer may act on one card (Morgans, Big News). */ act?: boolean }
 
 export interface Combat {
   attacks: { iid: string; target: 'player' | string }[]
@@ -833,6 +833,31 @@ export function gameReducer(state: GameState, action: GameAction, cards: CardInd
       s.returnTo = me
       log(s, `${pname(s, me)} revealed their hand to ${pname(s, viewer)}`)
       setHolder(s, viewer, `${pname(s, me)} reveals their hand to ${pname(s, viewer)}`)
+      return s
+    }
+    case 'game/lookAtHand': {
+      if (s.solo || s.privateView) return state
+      const owner = action.target
+      if (owner === me) return state
+      s.privateView = { kind: 'hand', viewer: me, owner, act: true }
+      s.returnTo = null
+      log(s, `${pname(s, me)} looked at ${pname(s, owner)}'s hand`)
+      return s
+    }
+    case 'game/actOnHandCard': {
+      const pv = s.privateView
+      if (pv?.kind !== 'hand' || !pv.act || pv.viewer !== me) return state
+      const c = s.cards[action.iid]
+      if (!c || c.zone !== 'hand' || c.owner !== pv.owner) return state
+      const n = instanceName(c, cards)
+      const owner = pv.owner
+      if (action.to === 'libraryBottom') moveCard(s, cards, action.iid, 'library', { position: 'bottom' })
+      else moveCard(s, cards, action.iid, action.to)
+      const where = action.to === 'libraryBottom' ? `on the bottom of ${pname(s, owner)}'s library` : action.to === 'graveyard' ? `into ${pname(s, owner)}'s graveyard` : 'into exile'
+      let text = `${pname(s, me)} put ${n} from ${pname(s, owner)}'s hand ${where}`
+      if (action.thenDraw && drawCards(s, cards, owner, 1)) text += `; ${pname(s, owner)} drew a card`
+      log(s, text)
+      closePrivate(s)
       return s
     }
     case 'game/closePrivate': {
