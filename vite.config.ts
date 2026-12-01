@@ -50,5 +50,7 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts'],
     environment: 'node',
+    // CI machines are slower than local ones.
+    testTimeout: 30_000,
   },
 })

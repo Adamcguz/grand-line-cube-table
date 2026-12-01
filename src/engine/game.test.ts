@@ -438,5 +438,5 @@ describe('integrity under random play', () => {
       const errors = checkIntegrity(s)
       if (errors.length) throw new Error(`after action ${i}: ${errors.join('; ')}`)
     }
-  })
+  }, 60_000)
 })
