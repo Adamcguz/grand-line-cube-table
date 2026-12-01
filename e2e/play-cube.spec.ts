@@ -271,3 +271,37 @@ test('green: a land becomes a creature, a two-step land search and an Aura cast 
   expect(g.cards[zou]!.attachedTo).toBe(sand)
   await expect(card(page, sand).locator('[data-pt]')).toHaveAttribute('data-pt', '4/5')
 })
+
+test('multicolor: an emblem, ninjutsu during combat and a stolen creature', async ({ page }, info) => {
+  test.skip(info.project.name === 'tablet-landscape', 'Runs on desktop and phone; tablet shares the desktop layout.')
+  test.setTimeout(180_000)
+  const { me, foe } = await start(page, ['Kozuki Oden, Daimyo of Wano', 'Raizo, Mist Ninja', 'Mink Courier', 'Donquixote Doflamingo, Heavenly Demon', 'Sandersonia, Boa Sister'])
+
+  // Kozuki Oden −2: two Samurai.
+  const oden = await play(page, me, 'Kozuki Oden')
+  await step(page, () => menu(page, oden, /^−2: Two hasty 2\/2 Samurai/))
+  let g = await game(page)
+  expect(g.players[me].zones.battlefield.filter((i) => g.cards[i]!.spec?.name === 'Samurai')).toHaveLength(2)
+
+  // Raizo: Mink Courier attacks unblocked; ninjutsu swaps Raizo in from hand.
+  const courier = await play(page, me, 'Mink Courier')
+  await step(page, () => page.getByRole('group', { name: 'Phases' }).getByRole('button', { name: /^(Combat|Comb)$/ }).click())
+  await step(page, () => menu(page, courier, 'Attack…'))
+  await step(page, () => page.getByRole('dialog').getByRole('button', { name: g.players[foe].name }).click())
+  await step(page, () => tutor(page, 'Raizo'))
+  const raizo = await iidOf(page, me, 'hand', 'Raizo')
+  await step(page, () => menu(page, raizo, /^Ninjutsu/))
+  g = await game(page)
+  expect(g.cards[courier]!.zone).toBe('hand')
+  expect(g.cards[raizo]!.zone).toBe('battlefield')
+  expect(g.combat.attacks.map((a) => a.iid)).toContain(raizo)
+
+  // Doflamingo steals Sandersonia.
+  await passOver(page)
+  const sand = await play(page, foe, 'Sandersonia')
+  await passOver(page)
+  await play(page, me, 'Donquixote Doflamingo')
+  await step(page, () => decision(page).locator(`[data-option="${sand}"]`).click())
+  g = await game(page)
+  expect(g.cards[sand]!.controller).toBe(me)
+})

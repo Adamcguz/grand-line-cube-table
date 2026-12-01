@@ -172,7 +172,7 @@ export interface Pending extends AbilityRun {
 
 /** "At the beginning of the next end step…" */
 export interface Delayed {
-  when: 'nextEndStep' | 'yourNextEndStep' | 'yourNextUpkeep' | 'nextUpkeep' | 'yourNextMain1'
+  when: 'nextEndStep' | 'yourNextEndStep' | 'endOfYourNextTurn' | 'yourNextUpkeep' | 'nextUpkeep' | 'yourNextMain1'
   turnSet: number
   run: AbilityRun
 }

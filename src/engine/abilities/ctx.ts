@@ -506,7 +506,7 @@ export class CtxImpl implements Ctx {
     if (c) c.note = text
   }
 
-  delay(when: 'nextEndStep' | 'yourNextEndStep' | 'yourNextUpkeep' | 'nextUpkeep' | 'yourNextMain1', ability: string, data: Record<string, unknown> = {}) {
+  delay(when: 'nextEndStep' | 'yourNextEndStep' | 'endOfYourNextTurn' | 'yourNextUpkeep' | 'nextUpkeep' | 'yourNextMain1', ability: string, data: Record<string, unknown> = {}) {
     const src = this.state.cards[this.self]
     const num = src?.num ?? (src?.spec ? `token:${src.spec.name}` : '')
     ;(this.state.delayed ??= []).push({ when, turnSet: this.state.turn, run: { num, ability, source: this.self, controller: this.me, data } })

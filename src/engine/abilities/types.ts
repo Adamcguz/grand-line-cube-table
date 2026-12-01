@@ -98,7 +98,7 @@ export interface Ctx {
   /** A visible note on a card ("Playable by Claude — Big Mom"). */
   note(iid: string, text: string): void
   /** Run another ability of this card later ("at the beginning of the next end step"). */
-  delay(when: 'nextEndStep' | 'yourNextEndStep' | 'yourNextUpkeep' | 'nextUpkeep' | 'yourNextMain1', ability: string, data?: Record<string, unknown>): void
+  delay(when: 'nextEndStep' | 'yourNextEndStep' | 'endOfYourNextTurn' | 'yourNextUpkeep' | 'nextUpkeep' | 'yourNextMain1', ability: string, data?: Record<string, unknown>): void
   // ----- Milestone 6 -----
   /** This permanent becomes a copy of another card (until it leaves play). */
   becomeCopy(iid: string, of: string, except?: { types?: string[]; keywords?: string[] }): void

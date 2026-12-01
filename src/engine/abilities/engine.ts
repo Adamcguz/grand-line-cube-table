@@ -52,6 +52,13 @@ export function abilitiesFor(c: CardInstance | undefined, cards: Cards, state?: 
   }
   if (granted.has('__lose')) return []
   for (const g of granted) {
+    // "from:<num>": the activated abilities of another card (Marshall D. Teach's Yami Yami).
+    if (g.startsWith('from:')) {
+      const num = g.slice(5)
+      const donor = [...(SCRIPTS.get(num)?.abilities ?? []), ...genericAbilities(cards[num]?.text ?? '')]
+      for (const ab of donor) if (ab.kind === 'activated' && !out.some((a) => a.id === ab.id)) out.push(ab)
+      continue
+    }
     const ab = GRANTED.get(g)
     if (ab && !out.some((a) => a.id === ab.id)) out.push(ab)
   }
@@ -264,6 +271,7 @@ function processEvent(s: GameState, e: GameEvent, cards: Cards) {
       (d) =>
         (d.when === 'nextEndStep' && e.phase === 'end') ||
         (d.when === 'yourNextEndStep' && e.phase === 'end' && e.active === d.run.controller) ||
+        (d.when === 'endOfYourNextTurn' && e.phase === 'end' && e.active === d.run.controller && s.turn > d.turnSet) ||
         (d.when === 'yourNextUpkeep' && e.phase === 'upkeep' && e.active === d.run.controller && s.turn > d.turnSet) ||
         (d.when === 'nextUpkeep' && e.phase === 'upkeep' && s.turn > d.turnSet) ||
         (d.when === 'yourNextMain1' && e.phase === 'main1' && e.active === d.run.controller && s.turn > d.turnSet),
