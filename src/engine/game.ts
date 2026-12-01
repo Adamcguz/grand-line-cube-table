@@ -535,6 +535,12 @@ function untapStep(s: Draft, cards: CardIndex) {
       c.noUntap = false
       continue
     }
+    // "Doesn't untap for as long as Denjiro remains on the battlefield" (card scripts).
+    const lock = typeof c.memo?.lockedBy === 'string' ? s.cards[c.memo.lockedBy] : undefined
+    if (lock?.zone === 'battlefield' && (c.memo?.lockedController === undefined || lock.controller === c.memo.lockedController)) {
+      if (c.tapped) skipped.push(instanceName(c, cards))
+      continue
+    }
     c.tapped = false
   }
   log(s, `${pname(s, p)} untapped${skipped.length ? ` (${skipped.join(', ')} stayed tapped)` : ''}`)

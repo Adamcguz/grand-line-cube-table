@@ -24,6 +24,7 @@ export const KEYWORDS = [
   'haki',
   'intangible',
   'ward',
+  'prowess',
 ]
 
 /** Keywords in the card's opening sentences ("Flash, ward {2}." → flash, ward). */
@@ -57,13 +58,20 @@ export function hasWord(types: string, word: string): boolean {
 
 let depth = 0
 
+/** "Loses all abilities": until end of turn (eot keyword) or until a set turn (memo.noAbilitiesUntil). */
+export function lostAbilities(state: GameState | undefined, c: CardInstance): boolean {
+  if (c.eot?.keywords.includes('no abilities')) return true
+  const until = c.memo?.noAbilitiesUntil
+  return typeof until === 'number' && (!state || state.turn < until)
+}
+
 /** Every ongoing effect in play: from permanents on the battlefield and from emblems. */
 export function eachStatic(state: GameState, makeRead: (self: string, me: P) => ReadCtx, fn: (st: StaticAbility, x: ReadCtx) => void) {
   for (const pl of [0, 1] as P[]) {
     for (const src of state.players[pl].zones.battlefield) {
       const sc = state.cards[src]
       const ss = sc ? scriptFor(sc) : undefined
-      if (!sc || !ss?.statics) continue
+      if (!sc || !ss?.statics || lostAbilities(state, sc)) continue
       const x = makeRead(src, sc.controller)
       for (const st of ss.statics) fn(st, x)
     }
@@ -87,6 +95,7 @@ export function derivedStats(state: GameState, iid: string, cards: Record<string
   let types = baseTypes(c, cards)
   const keywords = new Set<string>(script?.keywords ?? printedKeywords(text))
   let notCreature = false
+  let lose = lostAbilities(state, c)
   for (const k of c.extraKeywords ?? []) keywords.add(k)
 
   if (c.zone === 'battlefield' && depth < 3) {
@@ -100,6 +109,7 @@ export function derivedStats(state: GameState, iid: string, cards: Record<string
         for (const k of st.removeKeywords ?? []) keywords.delete(k)
         if (st.types?.length) types = `${types} ${st.types.join(' ')}`
         if (st.notCreature) notCreature = true
+        if (st.loseAbilities) lose = true
       })
     } finally {
       depth--
@@ -115,5 +125,7 @@ export function derivedStats(state: GameState, iid: string, cards: Record<string
       else keywords.add(k)
     }
   }
-  return { power, toughness, keywords: [...keywords], types, isCreature: !notCreature && hasWord(types, 'Creature') }
+  // Losing all abilities keeps only restrictions ("can't attack") and grants made after it.
+  const kw = lose ? [...keywords].filter((k) => k.startsWith("can't") || c.eot?.keywords.includes(k)).filter((k) => k !== 'no abilities') : [...keywords]
+  return { power, toughness, keywords: kw, types, isCreature: !notCreature && hasWord(types, 'Creature') }
 }

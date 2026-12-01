@@ -5,10 +5,14 @@ import type { Script } from './types'
 import { kurehaScripts } from './scripts/kureha'
 import { thrillerScripts } from './scripts/thrillerBark'
 import { morgansScripts } from './scripts/morgans'
+import { whiteScripts } from './scripts/white'
 
-export const ALL_SCRIPTS: Script[] = [...kurehaScripts, ...thrillerScripts, ...morgansScripts]
+export const ALL_SCRIPTS: Script[] = [...kurehaScripts, ...thrillerScripts, ...morgansScripts, ...whiteScripts]
 
 export const SCRIPTS: Map<string, Script> = new Map(ALL_SCRIPTS.map((s) => [s.num, s]))
+
+/** Abilities cards give to other cards ("Dogs you control have…"), by id. */
+export const GRANTED: Map<string, import('./types').Ability> = new Map(ALL_SCRIPTS.flatMap((s) => Object.entries(s.grants ?? {})))
 
 export function scriptFor(c: CardInstance | undefined): Script | undefined {
   if (!c) return undefined

@@ -187,6 +187,16 @@ export function genericAbilities(text: string, tokenName?: string): Ability[] {
     })
   }
 
+  if (/(^|\.\s|,\s)Prowess\b/.test(text)) {
+    out.push({
+      id: 'prowess',
+      kind: 'triggered',
+      label: 'Prowess: +1/+1 until end of turn',
+      on: (e, x) => e.type === 'cast' && e.controller === x.me && !/\bCreature\b/.test(x.card(e.iid)?.type ?? x.inst(e.iid)?.spec?.type ?? ''),
+      effect: (x) => x.pump(x.self, 1, 1),
+    })
+  }
+
   const surveil = /When this enters, surveil (\d+)\./.exec(text)
   if (surveil) {
     const n = Number(surveil[1])

@@ -19,10 +19,10 @@ import {
   other,
 } from '../game'
 import { CtxImpl, Pause, makeRead, preventedBy } from './ctx'
-import { derivedStats, eachStatic } from './derived'
+import { derivedStats, eachStatic, lostAbilities } from './derived'
 import { cardText, genericAbilities } from './generic'
 import { isPermanent } from '../deck'
-import { SCRIPTS, scriptFor } from './registry'
+import { GRANTED, SCRIPTS, scriptFor } from './registry'
 import { MANUAL_REASON } from './scripts/MANUAL'
 import type { Ability, CastOption, Derived, SpellAbility } from './types'
 
@@ -31,16 +31,34 @@ const { clone, log, setHolder, moveCard } = internals
 
 // ---------- Looking up abilities ----------
 
-export function abilitiesFor(c: CardInstance | undefined, cards: Cards): Ability[] {
+/**
+ * A card's abilities: its script's, the ones read from its text, and (given the state) the ones
+ * other cards give it. A card that lost all its abilities has none.
+ */
+export function abilitiesFor(c: CardInstance | undefined, cards: Cards, state?: GameState): Ability[] {
   if (!c) return []
+  if (lostAbilities(state, c)) return []
   const script = scriptFor(c)
   const generic = genericAbilities(cardText(c, cards), c.spec?.name)
   const own = script?.abilities ?? []
-  return [...own, ...generic.filter((g) => !own.some((a) => a.id === g.id))]
+  const out = [...own, ...generic.filter((g) => !own.some((a) => a.id === g.id))]
+  const granted = new Set<string>(typeof c.memo?.grants === 'string' ? c.memo.grants.split(',') : [])
+  if (state && c.zone === 'battlefield') {
+    eachStatic(state, (self, me) => makeRead(state, cards, self, me), (st, x) => {
+      if (st.grantAbilities && st.applies(c.iid, x)) for (const g of st.grantAbilities) granted.add(g)
+      if (st.loseAbilities && st.applies(c.iid, x)) granted.add('__lose')
+    })
+  }
+  if (granted.has('__lose')) return []
+  for (const g of granted) {
+    const ab = GRANTED.get(g)
+    if (ab && !out.some((a) => a.id === ab.id)) out.push(ab)
+  }
+  return out
 }
 
-export function findAbility(c: CardInstance | undefined, id: string, cards: Cards): Ability | undefined {
-  return abilitiesFor(c, cards).find((a) => a.id === id)
+export function findAbility(c: CardInstance | undefined, id: string, cards: Cards, state?: GameState): Ability | undefined {
+  return abilitiesFor(c, cards, state).find((a) => a.id === id)
 }
 
 /** The ability a run refers to: a card's, or an emblem's ('emblem:<id>' abilities). */
@@ -49,7 +67,7 @@ function abilityOf(state: GameState, run: AbilityRun, cards: Cards): Ability | u
     const id = run.ability.slice(7)
     return SCRIPTS.get(run.num)?.emblem?.abilities?.find((a) => a.id === id)
   }
-  return findAbility(state.cards[run.source] ?? (run.data?.lki as CardInstance | undefined), run.ability, cards)
+  return findAbility(state.cards[run.source] ?? (run.data?.lki as CardInstance | undefined), run.ability, cards, state)
 }
 
 export function spellAbility(c: CardInstance | undefined, cards: Cards): SpellAbility | undefined {
@@ -72,7 +90,7 @@ export function derived(state: GameState, iid: string, cards: Cards): Derived {
 export function usableAbilities(state: GameState, iid: string, cards: Cards): Ability[] {
   const c = state.cards[iid]
   if (!c) return []
-  return abilitiesFor(c, cards).filter((a) => {
+  return abilitiesFor(c, cards, state).filter((a) => {
     if (a.kind === 'activated') {
       if (c.zone !== (a.zone ?? 'battlefield')) return false
       if (a.oncePerTurn && state.turnFlags?.[`once:${iid}:${a.id}`]) return false
@@ -202,6 +220,15 @@ function processEvent(s: GameState, e: GameEvent, cards: Cards) {
     moveCard(s, cards, e.iid, 'exile')
     log(s, `${instanceName(e.lki, cards)} was exiled instead`)
   }
+  if (e.type === 'lifeGain') {
+    s.turnFlags ??= {}
+    s.turnFlags[`gained:${e.player}`] = (s.turnFlags[`gained:${e.player}`] ?? 0) + e.amount
+  }
+  if (e.type === 'cast') {
+    s.turnFlags ??= {}
+    s.turnFlags[`cast:${e.controller}`] = (s.turnFlags[`cast:${e.controller}`] ?? 0) + 1
+    if (!/\bCreature\b/.test(cardType(e.iid in s.cards ? s.cards[e.iid]! : ({} as CardInstance), cards))) s.turnFlags[`noncreature:${e.controller}`] = (s.turnFlags[`noncreature:${e.controller}`] ?? 0) + 1
+  }
   // "Exiled until X leaves the battlefield" comes back (Impel Down Jailer).
   if (e.type === 'leaves') {
     for (const c of Object.values(s.cards)) {
@@ -227,7 +254,7 @@ function processEvent(s: GameState, e: GameEvent, cards: Cards) {
   const runs: AbilityRun[] = []
   const first: AbilityRun[] = []
   const consider = (c: CardInstance, controller: P, selfLeaves: boolean) => {
-    for (const ab of abilitiesFor(c, cards)) {
+    for (const ab of abilitiesFor(c, cards, selfLeaves ? undefined : s)) {
       if (ab.kind !== 'triggered') continue
       if (!selfLeaves && !(ab.zones ?? ['battlefield']).includes(c.zone)) continue
       const x = makeRead(s, cards, c.iid, controller)

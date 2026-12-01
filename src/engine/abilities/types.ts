@@ -214,6 +214,10 @@ export interface StaticAbility {
   prevent?: (source: string, combat: boolean, x: ReadCtx) => boolean
   /** A card matched by this goes to exile instead of a graveyard (checked for every card, any zone). */
   exileInsteadOfGraveyard?: (iid: string, x: ReadCtx) => boolean
+  /** Ids of abilities (from some script's `grants`) the matched permanents have. */
+  grantAbilities?: string[]
+  /** The matched permanents lose all abilities. */
+  loseAbilities?: boolean
   /** Also applies to players: 'player:0' / 'player:1' are passed to `applies` for `prevent`. */
   players?: boolean
 }
@@ -230,6 +234,8 @@ export interface Script {
   reminders?: string[]
   /** Anything the script leaves to the players. */
   manual?: string
+  /** Abilities this card gives to other cards, by id (see `StaticAbility.grantAbilities` and `memo.grants`). */
+  grants?: Record<string, Ability>
   /** A planeswalker's emblem: its text, ongoing effects and triggers (x.self is 'emblem:<id>'). */
   emblem?: { text: string; statics?: StaticAbility[]; abilities?: Ability[] }
 }

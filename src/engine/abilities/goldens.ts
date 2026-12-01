@@ -107,3 +107,9 @@ export { where, zone, put, ready }
 export type Group = 'W' | 'U' | 'B' | 'R' | 'G' | 'Multi' | 'Artifact' | 'Land'
 export const groupOf = (c: { type: string; color: string }): Group =>
   /\bLand\b/.test(c.type) ? 'Land' : !c.color ? 'Artifact' : c.color.length > 1 ? 'Multi' : (c.color as Group)
+
+/** End the turn and dismiss the pass screen for the next player. */
+export const endTurn = (s: GameState, times = 1) => {
+  for (let i = 0; i < times; i++) s = ready(act(s, { type: 'game/endTurn' }), cards)
+  return s
+}

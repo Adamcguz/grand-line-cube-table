@@ -16,6 +16,7 @@ interface Inst {
   row: string
   attachedTo: string | null
   isToken: boolean
+  counters: Record<string, number>
 }
 interface PlayerState {
   name: string

@@ -266,8 +266,14 @@ export function CardMenu({
         <div data-testid="card-abilities" className="mb-2 flex flex-col gap-1.5">
           {abilities.map((a) => (
             <button key={a.id} type="button" onClick={() => run({ type: 'game/activate', iid, ability: a.id })} className={`${sheetPrimary} text-left`}>
-              {a.label}
-              {'cost' in a && a.cost ? <span className="ml-2 font-normal text-slate-800">({a.cost})</span> : null}
+              {a.kind === 'activated' && a.loyalty !== undefined ? (
+                `${a.cost}: ${a.label}`
+              ) : (
+                <>
+                  {a.label}
+                  {'cost' in a && a.cost ? <span className="ml-2 font-normal text-slate-800">({a.cost})</span> : null}
+                </>
+              )}
             </button>
           ))}
         </div>
