@@ -122,8 +122,8 @@ export async function answerPrompts(page: Page, max = 10) {
   let answered = false
   for (let i = 0; i < max; i++) {
     await page.waitForTimeout(40)
-    // Pass screens are only taken care of between answers (a choice handed to the other player and back).
-    if (answered && (await page.getByTestId('pass-screen').isVisible()) && (await game(page)).pending) {
+    // While a choice is pending, a pass screen is the hand-off to whoever decides (or back between answers).
+    if ((await page.getByTestId('pass-screen').isVisible()) && (await game(page)).pending) {
       await ready(page)
       continue
     }

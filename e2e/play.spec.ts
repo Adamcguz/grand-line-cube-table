@@ -164,9 +164,15 @@ test('a full Kureha vs Thriller Bark game, start to finish, then sideboarding an
     const foe = (1 - me) as 0 | 1
     console.log(`turn ${g.turn} ${g.players[me].name} life ${g.players[0].life}-${g.players[1].life} phase ${g.phase} checks ${checks}`)
     // Untap / upkeep / draw to main 1.
-    while (g.phase !== 'main1') {
+    while (g.phase !== 'main1' && g.players[me].life > 0) {
       await step(page, () => page.getByRole('button', { name: 'Next ▸' }).click())
       g = await game(page)
+    }
+    // Scripted upkeep triggers (Kuro, Enma) can drop a player to 0 before they act: the other player wins.
+    if (g.players[me].life <= 0) {
+      await expect(page.getByTestId('life-zero')).toBeVisible()
+      await step(page, () => page.getByTestId('life-zero').getByRole('button', { name: `${g.players[foe].name} wins` }).click())
+      break
     }
     const startBattlefield = new Set(g.players[me].zones.battlefield)
 
