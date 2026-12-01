@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import type { Card } from '../engine/cards'
 import { type DraftState, PACK_SIZE, isPowerBlocked, passDirection, passesFrom } from '../engine/draft'
@@ -89,6 +89,17 @@ function PickScreen({ draft }: { draft: DraftState }) {
 
   const blocked = (c: Card) => isPowerBlocked(draft, seat, c.num, cards)
   const pick = (c: Card) => !blocked(c) && dispatch({ type: 'draft/pick', seat, num: c.num })
+  // A single click zooms after a short wait, so a double-click can pick instead.
+  const clickTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(clickTimer.current), [])
+  const onCardClick = (c: Card) => {
+    window.clearTimeout(clickTimer.current)
+    clickTimer.current = window.setTimeout(() => setZoom(c), 220)
+  }
+  const onCardDoubleClick = (c: Card) => {
+    window.clearTimeout(clickTimer.current)
+    pick(c)
+  }
   const from = draft.seats[passesFrom(draft, seat)]?.name
   const arrow = passDirection(draft.round) === 1 ? '←' : '→'
   const showPack = !short || tab === 'pack'
@@ -148,7 +159,7 @@ function PickScreen({ draft }: { draft: DraftState }) {
           <div data-testid="pack-grid" className="mx-auto grid max-w-[1400px] grid-cols-5 gap-1.5 sm:grid-cols-8">
             {pack.map((c) => (
               <div key={c.num} className={`relative ${blocked(c) ? 'opacity-40' : ''}`}>
-                <CardImage card={c} eager onClick={() => setZoom(c)} onDoubleClick={() => pick(c)} />
+                <CardImage card={c} eager onClick={() => onCardClick(c)} onDoubleClick={() => onCardDoubleClick(c)} />
                 {blocked(c) && (
                   <span className="pointer-events-none absolute inset-x-0 bottom-2 mx-auto w-fit rounded bg-slate-950/90 px-1.5 text-[11px] text-amber-300">
                     Power limit

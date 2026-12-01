@@ -47,6 +47,6 @@ A single-computer web app for drafting, deck building and playing Adam's 540-car
 ## Status
 
 - [x] Milestone 1: Foundation: card data loader, card browser with filters (saved in IndexedDB), full-card zoom, rotate prompt, PWA, GitHub Pages deploy. 14 unit + 18 e2e tests.
-- [ ] Milestone 2: Draft
+- [x] Milestone 2: Draft: setup (1–4 humans, 2–8 seats, Power rule, timer), Power/Regular packs, PRD bot scoring, pass screen with undo, pick screen (zoom → Pick, double-click), results with bot pools and owner-gated human pools, IndexedDB resume. Engine in `src/engine/draft.ts`. 37 unit + 29 e2e tests (full 2-human draft runs on desktop and phone).
 - [ ] Milestone 3: Deck building
 - [ ] Milestone 4: Play table
