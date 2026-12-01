@@ -1,8 +1,11 @@
 import { Link } from 'react-router-dom'
 import { useDraftStore } from '../store/useDraftStore'
+import { useGameStore } from '../store/useGameStore'
 
 export function Home() {
   const draft = useDraftStore((s) => s.draft)
+  const match = useGameStore((s) => s.match)
+  const matchOn = match && match.stage !== 'done'
   const inProgress = draft && draft.screen !== 'done'
   const tiles = [
     { to: '/cards', title: 'Card Browser', blurb: 'Search all 540 cards', ready: true },
@@ -15,7 +18,9 @@ export function Home() {
         }
       : { to: '/draft/new', title: 'Draft', blurb: 'Booster draft vs. bots', ready: true },
     { to: '/decks', title: 'Decks', blurb: 'Build from your pool', ready: true },
-    { to: '/play', title: 'Play', blurb: 'Pass-and-play table', ready: false },
+    matchOn
+      ? { to: '/play', title: 'Resume match', blurb: match.practice ? 'Practice table' : `Game ${match.games.length + 1}`, ready: true }
+      : { to: '/play/new', title: 'Play', blurb: 'Pass-and-play table', ready: true },
   ]
   return (
     <main className="mx-auto flex min-h-dvh max-w-5xl flex-col justify-center gap-6 px-6 py-6">

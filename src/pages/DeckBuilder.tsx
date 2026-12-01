@@ -162,6 +162,9 @@ function Builder({ deck }: { deck: Deck }) {
               Lock deck
             </button>
           )}
+          <Link to={`/play/new?practice=${deck.id}`} className={`${hb} flex items-center bg-slate-800 text-slate-200`}>
+            Practice
+          </Link>
           <Link to="/decks" className={`${hb} flex items-center bg-slate-800 text-slate-200`}>
             Decks
           </Link>
