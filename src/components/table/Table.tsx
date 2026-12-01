@@ -16,6 +16,7 @@ import { type GameState, type P, PHASES, PHASE_LABEL, type Row, type Zone, other
 import { useGameStore } from '../../store/useGameStore'
 import { useMediaQuery } from '../../hooks/useMediaQuery'
 import { CardBack, CardView, InstanceFace } from './CardView'
+import { CombatDamageSheet, DeathsBanner, DecisionPrompt, PendingBanner, TriggerFeed } from './AbilityUI'
 import {
   type ArrangeMode,
   ArrangePanel,
@@ -53,6 +54,7 @@ type Overlay =
   | { kind: 'token' }
   | { kind: 'more' }
   | { kind: 'log' }
+  | { kind: 'damage' }
   | null
 
 /** The play table, seen by whoever holds the computer (they sit at the bottom). */
@@ -155,6 +157,7 @@ export function Table({ game }: { game: GameState }) {
           onUndo={undo}
           onMore={() => setOverlay({ kind: 'more' })}
           onLog={() => setOverlay({ kind: 'log' })}
+          onDamage={() => setOverlay({ kind: 'damage' })}
           props={cardProps}
         />
 
@@ -197,6 +200,9 @@ export function Table({ game }: { game: GameState }) {
           </div>
         )}
         <CombatLayer game={game} />
+        <TriggerFeed game={game} />
+        <PendingBanner game={game} />
+        <DeathsBanner game={game} />
       </main>
 
       <DragOverlay dropAnimation={null}>
@@ -226,6 +232,8 @@ export function Table({ game }: { game: GameState }) {
       {overlay?.kind === 'token' && <TokenDialog player={viewer} onClose={() => setOverlay(null)} />}
       {overlay?.kind === 'more' && <MoreSheet game={game} onClose={() => setOverlay(null)} onToken={() => setOverlay({ kind: 'token' })} />}
       {overlay?.kind === 'log' && <LogSheet game={game} onClose={() => setOverlay(null)} />}
+      {overlay?.kind === 'damage' && <CombatDamageSheet game={game} onClose={() => setOverlay(null)} />}
+      <DecisionPrompt game={game} />
       {showTopLook && pv?.kind === 'topLook' && <ArrangePanel game={game} player={pv.owner} iids={pv.iids} mode="katakuri" onDone={() => {}} />}
       {showHandReveal && <RevealedHand game={game} onDone={() => dispatch({ type: 'game/closePrivate' })} />}
       {/* Zoom and the card menu draw above any open sheet. */}
@@ -353,7 +361,25 @@ function PlayerBar({ game, player, viewer, onZone, short, mine }: { game: GameSt
   )
 }
 
-function CenterBar({ game, short, canUndo, onUndo, onMore, onLog, props }: { game: GameState; short: boolean; canUndo: boolean; onUndo: () => void; onMore: () => void; onLog: () => void; props: CardProps }) {
+function CenterBar({
+  game,
+  short,
+  canUndo,
+  onUndo,
+  onMore,
+  onLog,
+  onDamage,
+  props,
+}: {
+  game: GameState
+  short: boolean
+  canUndo: boolean
+  onUndo: () => void
+  onMore: () => void
+  onLog: () => void
+  onDamage: () => void
+  props: CardProps
+}) {
   const { dispatch } = useGameStore()
   const stack = [...game.players[0].zones.stack, ...game.players[1].zones.stack]
   const extra = game.extraTurns.map((p) => game.players[p].name).join(', ')
@@ -398,6 +424,11 @@ function CenterBar({ game, short, canUndo, onUndo, onMore, onLog, props }: { gam
         <Drop id="0:stack" label="Stack" className="flex min-h-11 shrink-0 items-center rounded-lg border border-dashed border-slate-700 px-2 text-xs text-slate-500">
           Stack
         </Drop>
+      )}
+      {game.combat.attacks.length > 0 && (
+        <button type="button" onClick={onDamage} className={`${btn} shrink-0 bg-red-700 font-semibold text-white`}>
+          {short ? 'Damage' : 'Combat damage'}
+        </button>
       )}
       <span className="flex-1" />
       {game.lastRoll && <span className="shrink-0 rounded bg-slate-800 px-2 py-1 text-xs text-amber-200">{game.lastRoll}</span>}

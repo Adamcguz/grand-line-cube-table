@@ -34,6 +34,8 @@ export interface Game {
   combat: { attacks: { iid: string }[]; blocks: { iid: string; blocking: string }[] }
   privateView: unknown
   controlNextTurn: { controller: 0 | 1; controlled: 0 | 1; active: boolean } | null
+  pending?: { label: string; ask: { kind: string; decider: 0 | 1; options?: string[]; reveal?: string[]; min?: number; optional?: boolean } } | null
+  feed?: string[]
   winner: 0 | 1 | null
   log: { text: string }[]
 }
@@ -95,6 +97,12 @@ export async function assertHiddenHand(page: Page): Promise<number> {
   // Exceptions the PRD allows on purpose: a revealed hand, or controlling their turn (Uranus).
   const pv = g.privateView as { kind?: string; viewer?: number } | null
   const cnt = g.controlNextTurn
+  // A card ability showing the holder some of the other player's hand while they choose (Morgans).
+  const revealed = new Set(g.pending && g.pending.ask.decider === holder ? (g.pending.ask.reveal ?? []) : [])
+  if (revealed.size) {
+    expect(hidden.filter((i) => shown.has(i) && !revealed.has(i))).toEqual([])
+    return hidden.length
+  }
   const allowed =
     (pv?.kind === 'hand' && pv.viewer === holder) ||
     // Uranus: the controller sees the controlled player's hand during that turn (PRD).
@@ -105,3 +113,69 @@ export async function assertHiddenHand(page: Page): Promise<number> {
 
 /** "Ask for a response" (shortened to "Respond?" on phones). */
 export const askResponse = (page: Page) => page.getByRole('button', { name: /^(Ask for a response|Respond\?)$/ })
+
+/**
+ * Answer any card prompt with a simple default (first option, the minimum number of cards,
+ * the first mode, "No", keep scry/surveil cards on top). Handles pass screens in between.
+ */
+export async function answerPrompts(page: Page, max = 10) {
+  let answered = false
+  for (let i = 0; i < max; i++) {
+    await page.waitForTimeout(40)
+    // Pass screens are only taken care of between answers (a choice handed to the other player and back).
+    if (answered && (await page.getByTestId('pass-screen').isVisible()) && (await game(page)).pending) {
+      await ready(page)
+      continue
+    }
+    const d = page.getByTestId('decision')
+    if (!(await d.isVisible())) {
+      // The computer may need to come back to the player who started the ability.
+      if (answered && (await page.getByTestId('pass-screen').isVisible())) await ready(page)
+      return
+    }
+    answered = true
+    if (await d.getByTestId('ask-target').isVisible()) await d.locator('[data-option]').first().click()
+    else if (await d.getByTestId('ask-yesno').isVisible()) await d.getByRole('button', { name: 'No', exact: true }).click()
+    else if (await d.getByTestId('ask-mode').isVisible()) await d.getByTestId('ask-mode').getByRole('button').first().click()
+    else if (await d.getByTestId('ask-arrange').isVisible()) await d.getByTestId('ask-confirm').click()
+    else if (await d.getByTestId('ask-divide').isVisible()) await d.getByRole('button', { name: 'Done' }).click()
+    else if (await d.getByTestId('ask-cards').isVisible()) {
+      const g = await game(page)
+      const need = g.pending?.ask.min ?? 0
+      for (let k = 0; k < need; k++) await d.locator('[data-option]').nth(k).click()
+      await d.getByTestId('ask-confirm').click()
+    } else await d.getByRole('button', { name: 'Skip this ability' }).click()
+  }
+}
+
+/** Find a card in the holder's library with Search and put it into hand. */
+export async function tutor(page: Page, name: string) {
+  const g = await game(page)
+  // Already drawn: nothing to search for.
+  if (await iidOf(page, g.holder, 'hand', name).catch(() => null)) return
+  await page.getByTestId(`library-${g.holder}`).click()
+  await page.getByRole('button', { name: 'Search…' }).click()
+  const panel = page.getByTestId('search-panel')
+  await panel.getByLabel('Search library').fill(name)
+  await panel.getByTestId('search-results').locator('button[aria-label]').first().click()
+  await panel.getByRole('button', { name: 'To hand' }).click()
+  await expect(panel).toHaveCount(0)
+}
+
+/** The iid of a card by name in a zone (from state). */
+export async function iidOf(page: Page, player: 0 | 1, zone: string, name: string): Promise<string> {
+  const names = await page.evaluate(
+    ({ player, zone }) => {
+      const m = (window as unknown as { __glct: { match: () => { game: { players: { zones: Record<string, string[]> }[]; cards: Record<string, { num?: string; spec?: { name: string }; basic?: string }> } } } }).__glct.match()
+      return m.game.players[player]!.zones[zone]!.map((i) => ({ iid: i, num: m.game.cards[i]!.num ?? '', spec: m.game.cards[i]!.spec?.name ?? '' }))
+    },
+    { player, zone },
+  )
+  const hit = names.find((n) => n.spec === name || (n.num && CARD_NAMES[n.num]?.startsWith(name)))
+  if (!hit) throw new Error(`${name} not in ${zone}`)
+  return hit.iid
+}
+
+const CARD_NAMES: Record<string, string> = Object.fromEntries(
+  (JSON.parse(readFileSync('public/data/cards.json', 'utf8')).cards as { num: string; name: string }[]).map((c) => [c.num, c.name]),
+)

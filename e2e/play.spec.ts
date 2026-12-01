@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { serveLocalCardImages } from './helpers'
-import { type Game, askResponse, assertHiddenHand, game, importAndLock, kurehaList, match, ready, readyIfPass, startMatch } from './play-helpers'
+import { type Game, answerPrompts, askResponse, assertHiddenHand, game, importAndLock, kurehaList, match, ready, readyIfPass, startMatch } from './play-helpers'
 
 interface RawCard {
   num: string
@@ -23,11 +23,23 @@ test.beforeEach(async ({ page }) => {
   await serveLocalCardImages(page)
 })
 
+test.afterEach(async ({ page }, info) => {
+  if (info.status !== info.expectedStatus) {
+    const g = await game(page).catch(() => null)
+    console.log('LOG\n' + (g?.log.slice(-20).map((l) => `  ${l.text}`).join('\n') ?? 'no game') + `\nPENDING ${JSON.stringify(g?.pending?.ask ?? null)} screen=${g?.screen} holder=${g?.holder}`)
+    const dialogs = await page.getByRole('dialog').evaluateAll((l) => l.map((d) => d.getAttribute('aria-label') ?? d.textContent?.slice(0, 80)))
+    console.log('DIALOGS', JSON.stringify(dialogs))
+  }
+})
+
 /** Run a UI step, then check the PRD rule: the non-holder's hand never renders face up. */
 let checks = 0
 async function step(page: Page, fn: () => Promise<unknown>) {
   await fn()
   await page.waitForTimeout(30)
+  await assertHiddenHand(page)
+  // Card scripts may ask something (a surveil land, a target): answer with defaults.
+  await answerPrompts(page)
   await assertHiddenHand(page)
   checks++
 }
@@ -235,7 +247,7 @@ test('a full Kureha vs Thriller Bark game, start to finish, then sideboarding an
     }
 
     // Combat: creatures that started the turn here attack the opponent.
-    await step(page, () => page.getByRole('button', { name: 'Combat', exact: true }).click())
+    await step(page, () => page.getByRole('group', { name: 'Phases' }).getByRole('button', { name: /^(Combat|Comb)$/ }).click())
     g = await game(page)
     const attackers = g.players[me].zones.battlefield.filter((i) => startBattlefield.has(i) && isType(i, /Creature/) && !g.cards[i]!.tapped && !g.cards[i]!.isToken)
     let damage = 0

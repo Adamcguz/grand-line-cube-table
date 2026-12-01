@@ -14,6 +14,16 @@ import {
 import { useCardStore } from '../store/useCardStore'
 import { CardImage } from '../components/CardImage'
 import { CardZoom } from '../components/CardZoom'
+import { SCRIPTS } from '../engine/abilities/registry'
+import { genericAbilities } from '../engine/abilities/generic'
+
+type ScriptFilter = 'scripted' | 'partial' | 'manual'
+/** Whether a card works as written in play: its own script, abilities read from its text, or manual. */
+export function cardScriptStatus(card: Card): ScriptFilter {
+  if (SCRIPTS.has(card.num)) return 'scripted'
+  return genericAbilities(card.text).length ? 'partial' : 'manual'
+}
+const SCRIPT_LABEL: Record<ScriptFilter, string> = { scripted: 'Scripted', partial: 'Partly scripted', manual: 'Manual' }
 
 const COLOR_CHIPS: { id: ColorFilter; label: string; cls: string }[] = [
   { id: 'W', label: 'W', cls: 'bg-amber-100 text-slate-900' },
@@ -48,8 +58,17 @@ function Chip({ on, onClick, children, className = '' }: { on: boolean; onClick:
 export function CardBrowser() {
   const { data, query, sort, setQuery, setSort, resetQuery } = useCardStore()
   const [zoom, setZoom] = useState<Card | null>(null)
+  const [scripts, setScripts] = useState<ScriptFilter[]>([])
+  const counts = useMemo(() => {
+    const out: Record<ScriptFilter, number> = { scripted: 0, partial: 0, manual: 0 }
+    for (const c of data?.cards ?? []) out[cardScriptStatus(c)]++
+    return out
+  }, [data])
 
-  const shown = useMemo(() => (data ? sortCards(filterCards(data.cards, query), sort) : []), [data, query, sort])
+  const shown = useMemo(
+    () => (data ? sortCards(filterCards(data.cards, query), sort).filter((c) => !scripts.length || scripts.includes(cardScriptStatus(c))) : []),
+    [data, query, sort, scripts],
+  )
 
   return (
     <div className="flex h-dvh flex-col">
@@ -108,7 +127,13 @@ export function CardBrowser() {
           <Chip on={query.powerOnly} onClick={() => setQuery({ powerOnly: !query.powerOnly })}>
             Power Nine
           </Chip>
-          <button type="button" onClick={resetQuery} className="min-h-11 shrink-0 rounded-lg px-3 text-sm text-slate-400 hover:text-slate-100">
+          <span className="mx-1 w-px shrink-0 bg-slate-700" />
+          {(['scripted', 'partial', 'manual'] as const).map((k) => (
+            <Chip key={k} on={scripts.includes(k)} onClick={() => setScripts(toggle(scripts, k))}>
+              {SCRIPT_LABEL[k]} <span data-testid={`script-count-${k}`} className="tabular-nums opacity-70">{counts[k]}</span>
+            </Chip>
+          ))}
+          <button type="button" onClick={() => { resetQuery(); setScripts([]) }} className="min-h-11 shrink-0 rounded-lg px-3 text-sm text-slate-400 hover:text-slate-100">
             Reset
           </button>
         </div>

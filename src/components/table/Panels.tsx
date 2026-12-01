@@ -13,6 +13,8 @@ import {
   visibleTo,
 } from '../../engine/game'
 import { useGameStore } from '../../store/useGameStore'
+import { derived, scriptStatus, usableAbilities } from '../../engine/abilities/engine'
+import { scriptFor } from '../../engine/abilities/registry'
 import { CardZoom } from '../CardZoom'
 import { InstanceFace } from './CardView'
 import { Sheet, sheetBtn, sheetPrimary } from './Sheet'
@@ -146,16 +148,17 @@ export function CardMenu({
       </Sheet>
     )
   }
+  const vigilant = c.zone === 'battlefield' && derived(game, iid, cards).keywords.includes('vigilance')
   if (prompt?.kind === 'attack') {
     const walkers = game.players[opp].zones.battlefield.filter((i) => /Planeswalker/.test(instanceType(game.cards[i]!, cards)))
     return (
       <Sheet title={`${title} attacks…`} onClose={onClose}>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={sheetPrimary} onClick={() => run({ type: 'game/attack', iid, target: 'player' })}>
+          <button type="button" className={sheetPrimary} onClick={() => run({ type: 'game/attack', iid, target: 'player', noTap: vigilant })}>
             {game.players[opp].name}
           </button>
           {walkers.map((w) => (
-            <button key={w} type="button" className={sheetBtn} onClick={() => run({ type: 'game/attack', iid, target: w })}>
+            <button key={w} type="button" className={sheetBtn} onClick={() => run({ type: 'game/attack', iid, target: w, noTap: vigilant })}>
               {instanceName(game.cards[w]!, cards)}
             </button>
           ))}
@@ -204,14 +207,14 @@ export function CardMenu({
   }
   if (z === 'hand') {
     add('Play to battlefield', () => move('battlefield'))
-    add('Cast (to the stack)', () => move('stack'))
+    add('Cast (to the stack)', () => run({ type: 'game/cast', iid }))
   }
   if (z === 'stack') {
     add('Resolve', () => run({ type: 'game/resolve', iid }))
     add('Counter (to graveyard)', () => move('graveyard'))
   }
   if (z === 'graveyard' || z === 'exile') {
-    add('Cast (to the stack)', () => move('stack'))
+    add('Cast (to the stack)', () => run({ type: 'game/cast', iid }))
     add('Put onto battlefield', () => move('battlefield'))
   }
   if (z === 'exile') add(c.faceDown ? 'Turn face up' : 'Turn face down', () => run({ type: 'game/flipFaceDown', iid }))
@@ -228,8 +231,47 @@ export function CardMenu({
     setPrompt({ kind: 'text', field: 'note' })
   })
 
+  // Scripted abilities usable from this zone, by whoever controls the card (or owns it, off the battlefield).
+  const mine = z === 'battlefield' ? c.controller === viewer : c.owner === viewer
+  const abilities = visible && mine ? usableAbilities(game, iid, cards) : []
+  const status = scriptStatus(c, cards)
+  const d = z === 'battlefield' ? derived(game, iid, cards) : null
+  const script = scriptFor(c)
   return (
     <Sheet title={title} onClose={onClose} testId="card-menu">
+      {visible && (
+        <div data-testid="card-info" className="mb-2 flex flex-wrap items-center gap-1.5 text-xs">
+          <span className={`rounded px-1.5 py-0.5 font-semibold ${status === 'scripted' ? 'bg-emerald-700 text-white' : status === 'partial' ? 'bg-sky-800 text-white' : 'bg-slate-700 text-slate-200'}`}>
+            {status === 'scripted' ? 'Scripted' : status === 'partial' ? 'Partly scripted' : 'Manual'}
+          </span>
+          {d?.isCreature && (
+            <span className="rounded bg-slate-950 px-1.5 py-0.5 font-bold text-amber-200">
+              {d.power}/{d.toughness}
+              {c.damage ? ` (${c.damage} damage)` : ''}
+            </span>
+          )}
+          {d?.keywords.map((k) => (
+            <span key={k} className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-200">
+              {k}
+            </span>
+          ))}
+          {script?.reminders?.map((r) => (
+            <span key={r} className="rounded bg-amber-900/70 px-1.5 py-0.5 text-amber-100">
+              {r}
+            </span>
+          ))}
+        </div>
+      )}
+      {abilities.length > 0 && (
+        <div data-testid="card-abilities" className="mb-2 flex flex-col gap-1.5">
+          {abilities.map((a) => (
+            <button key={a.id} type="button" onClick={() => run({ type: 'game/activate', iid, ability: a.id })} className={`${sheetPrimary} text-left`}>
+              {a.label}
+              {'cost' in a && a.cost ? <span className="ml-2 font-normal text-slate-800">({a.cost})</span> : null}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
         {items
           .filter((i) => i.show !== false)

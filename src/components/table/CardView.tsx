@@ -5,6 +5,7 @@ import { BASIC_NAMES } from '../../engine/deck'
 import { type CardInstance, type GameState, type P, type TokenSpec, visibleTo } from '../../engine/game'
 import { useCardSrc } from '../CardImage'
 import { useGameStore } from '../../store/useGameStore'
+import { derived } from '../../engine/abilities/engine'
 
 const BASIC_STYLE: Record<ColorLetter, { band: string; pip: string; sym: string }> = {
   W: { band: 'from-amber-50 to-amber-200', pip: 'bg-amber-100 text-amber-900', sym: '☀' },
@@ -99,6 +100,8 @@ export function CardView({ game, iid, viewer, draggable, onZoom, onMenu, onDoubl
   if (!c) return null
   const counters = Object.entries(c.counters)
   const onBattlefield = c.zone === 'battlefield'
+  const d = onBattlefield && visible ? derived(game, iid, useGameStore.getState().cards) : null
+  const flags = d?.keywords.filter((k) => k.startsWith("can't") || k.startsWith('protection')) ?? []
   const attached = Object.values(game.cards).filter((x) => x.attachedTo === iid).length
 
   const click = () => {
@@ -159,6 +162,21 @@ export function CardView({ game, iid, viewer, draggable, onZoom, onMenu, onDoubl
         {attached > 0 && <span className="rounded bg-slate-950/90 px-1 text-slate-200" title="Attachments">📎{attached}</span>}
         {c.faceDown && visible && <span className="rounded bg-slate-950/90 px-1 text-slate-200">face down</span>}
       </div>
+      {d?.isCreature && (
+        <span
+          data-pt={`${d.power}/${d.toughness}`}
+          className={`pointer-events-none absolute bottom-0.5 left-0.5 rounded px-1 text-[11px] font-bold tabular-nums ${c.damage ? 'bg-red-700 text-white' : 'bg-slate-950/90 text-amber-200'}`}
+          title={d.keywords.join(', ')}
+        >
+          {d.power}/{d.toughness}
+          {c.damage ? ` −${c.damage}` : ''}
+        </span>
+      )}
+      {flags.length > 0 && (
+        <span className="pointer-events-none absolute inset-x-0 top-1/2 mx-auto w-fit max-w-full -translate-y-1/2 truncate rounded bg-amber-900/90 px-1 text-[10px] text-amber-100">
+          {flags.join(' · ')}
+        </span>
+      )}
     </div>
   )
 }
