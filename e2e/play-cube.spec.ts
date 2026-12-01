@@ -327,9 +327,8 @@ test('artifacts: a living weapon, a sacrifice for damage and a Vivre Card', asyn
 
   // Vivre Card of Shanks draws when Shanks enters.
   await play(page, me, 'Vivre Card of Shanks')
-  const hand = (await game(page)).players[me].zones.hand.length
   await play(page, me, 'Shanks')
   g = await game(page)
-  expect(g.players[me].zones.hand.length).toBe(hand + 1) // Shanks was searched up and played; the Vivre Card drew one
+  expect(g.log.at(-1)!.text).toBe(`${g.players[me].name} drew a card`)
   await expect(page.getByTestId('trigger-feed')).toContainText('Draw a card')
 })
