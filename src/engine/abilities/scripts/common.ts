@@ -128,3 +128,53 @@ export const putFromHand = (x: Ctx, p: P, prompt: string, ok: (iid: string) => b
   }
   return c ?? null
 }
+
+/** Choose up to `max` different targets one at a time (at least `min`). */
+export const pickTargets = (x: Ctx, prompt: string, options: string[], max = Infinity, min = 1) => {
+  const out: string[] = []
+  while (out.length < max) {
+    const left = options.filter((o) => !out.includes(o))
+    if (!left.length) break
+    const t = x.target(out.length ? `${prompt} — another target (or skip)` : prompt, left, { optional: out.length >= min })
+    if (!t) break
+    out.push(t)
+  }
+  return out
+}
+/** Deal `amount` damage divided as the controller chooses among `targets`. */
+export const divideDamage = (x: Ctx, amount: number, targets: string[]) => {
+  if (!targets.length || amount <= 0) return
+  const split = x.divide(`Divide ${amount} damage`, amount, targets)
+  targets.forEach((t, i) => x.damage(t, split[i] ?? 0))
+}
+/** Mark cards playable "until the end of your next turn" (the flag is renewed at your next upkeep). */
+export const playableUntilNextTurn = (x: Ctx, iids: string[]) => {
+  for (const i of iids) {
+    const c = x.inst(i)
+    if (c) c.playableThisTurn = true
+  }
+  x.delay('yourNextUpkeep', 'stillPlayable', { iids })
+}
+export const stillPlayable: DelayedAbility = {
+  id: 'stillPlayable',
+  kind: 'delayed',
+  label: 'Exiled cards stay playable this turn',
+  effect: (x) => {
+    for (const i of (x.data.iids as string[]) ?? []) {
+      const c = x.inst(i)
+      if (c?.zone === 'exile') c.playableThisTurn = true
+    }
+  },
+}
+/** Card types among cards in all graveyards (Sea Kings). */
+export const graveyardTypes = (x: ReadCtx, only?: P): number => {
+  const kinds = ['Artifact', 'Battle', 'Creature', 'Enchantment', 'Instant', 'Kindred', 'Land', 'Planeswalker', 'Sorcery']
+  const seen = new Set<string>()
+  for (const p of (only === undefined ? [0, 1] : [only]) as P[]) {
+    for (const i of x.zone(p, 'graveyard')) {
+      const t = x.card(i)?.type ?? (x.inst(i)?.basic ? 'Land' : '')
+      for (const k of kinds) if (new RegExp(`\\b${k}\\b`).test(t)) seen.add(k)
+    }
+  }
+  return seen.size
+}

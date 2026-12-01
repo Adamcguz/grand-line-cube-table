@@ -203,7 +203,7 @@ export function genericAbilities(text: string, tokenName?: string): Ability[] {
     })
   }
 
-  if (/(^|\.\s|,\s)Prowess\b/.test(text)) {
+  if (/(^|\.\s|,\s)Prowess\b/i.test(text)) {
     out.push({
       id: 'prowess',
       kind: 'triggered',

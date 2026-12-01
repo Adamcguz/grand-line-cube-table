@@ -43,10 +43,11 @@ export function abilitiesFor(c: CardInstance | undefined, cards: Cards, state?: 
   const own = script?.abilities ?? []
   const out = [...own, ...generic.filter((g) => !own.some((a) => a.id === g.id))]
   const granted = new Set<string>(typeof c.memo?.grants === 'string' ? c.memo.grants.split(',') : [])
-  if (state && c.zone === 'battlefield') {
+  if (state) {
+    // Grants reach any zone (escape for cards in a graveyard); losing abilities only on the battlefield.
     eachStatic(state, (self, me) => makeRead(state, cards, self, me), (st, x) => {
       if (st.grantAbilities && st.applies(c.iid, x)) for (const g of st.grantAbilities) granted.add(g)
-      if (st.loseAbilities && st.applies(c.iid, x)) granted.add('__lose')
+      if (st.loseAbilities && c.zone === 'battlefield' && st.applies(c.iid, x)) granted.add('__lose')
     })
   }
   if (granted.has('__lose')) return []
@@ -67,7 +68,8 @@ function abilityOf(state: GameState, run: AbilityRun, cards: Cards): Ability | u
     const id = run.ability.slice(7)
     return SCRIPTS.get(run.num)?.emblem?.abilities?.find((a) => a.id === id)
   }
-  return findAbility(state.cards[run.source] ?? (run.data?.lki as CardInstance | undefined), run.ability, cards, state)
+  // Delayed parts of granted abilities ("exile it at the next end step") live in the grants map.
+  return findAbility(state.cards[run.source] ?? (run.data?.lki as CardInstance | undefined), run.ability, cards, state) ?? GRANTED.get(run.ability)
 }
 
 export function spellAbility(c: CardInstance | undefined, cards: Cards): SpellAbility | undefined {
@@ -94,6 +96,7 @@ export function usableAbilities(state: GameState, iid: string, cards: Cards): Ab
     if (a.kind === 'activated') {
       if (c.zone !== (a.zone ?? 'battlefield')) return false
       if (a.oncePerTurn && state.turnFlags?.[`once:${iid}:${a.id}`]) return false
+      if (a.condition && !a.condition(makeRead(state, cards, iid, c.controller))) return false
       if (a.loyalty !== undefined) {
         // One loyalty ability per planeswalker each turn, and only with enough loyalty to pay.
         if (state.turnFlags?.[`loyalty:${iid}`]) return false
@@ -101,7 +104,7 @@ export function usableAbilities(state: GameState, iid: string, cards: Cards): Ab
       }
       return true
     }
-    if (a.kind === 'castOption') return a.zones.includes(c.zone)
+    if (a.kind === 'castOption') return a.zones.includes(c.zone) && (!a.condition || a.condition(makeRead(state, cards, iid, c.owner)))
     return false
   })
 }

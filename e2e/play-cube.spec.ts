@@ -189,3 +189,45 @@ test('black: a hand attack, a planeswalker and a sacrifice cost', async ({ page 
   expect(g.cards[sand]!.zone).toBe('graveyard')
   expect(g.players[me].zones.hand.length).toBe(hand + 1)
 })
+
+test('red: divided damage, a sacrifice-cost ability and burn to a player', async ({ page }, info) => {
+  test.skip(info.project.name === 'tablet-landscape', 'Runs on desktop and phone; tablet shares the desktop layout.')
+  test.setTimeout(180_000)
+  const { me, foe } = await start(page, ['Volcanic Dragon of Onigashima', 'Sanji, Black Leg', 'Gomu Gomu no Pistol', 'Sandersonia, Boa Sister'])
+
+  await passOver(page)
+  const sand = await play(page, foe, 'Sandersonia')
+  await passOver(page)
+
+  // Volcanic Dragon: 3 damage divided between Sandersonia and the other player.
+  await play(page, me, 'Volcanic Dragon')
+  await step(page, () => decision(page).locator(`[data-option="${sand}"]`).click())
+  await step(page, () => decision(page).locator(`[data-option="player:${foe}"]`).click())
+  await expect(decision(page).getByTestId('ask-target')).toBeVisible() // a third target is optional
+  await step(page, () => decision(page).getByRole('button', { name: 'No target' }).click())
+  await expect(decision(page).getByTestId('ask-divide')).toBeVisible()
+  const rows = decision(page).getByTestId('ask-divide').locator('div')
+  await step(page, () => rows.nth(0).getByRole('button', { name: '−' }).click())
+  await step(page, () => rows.nth(1).getByRole('button', { name: '+' }).click())
+  await step(page, () => decision(page).getByRole('button', { name: 'Done' }).click())
+  let g = await game(page)
+  expect((g.cards[sand] as unknown as { damage?: number }).damage).toBe(2)
+  expect(g.players[foe].life).toBe(19)
+
+  // Sanji makes a Food; Diable Jambe sacrifices it to finish Sandersonia.
+  const sanji = await play(page, me, 'Sanji')
+  await step(page, () => menu(page, sanji, /^Diable Jambe/))
+  await step(page, () => decision(page).locator(`[data-option="${sand}"]`).click())
+  g = await game(page)
+  expect(g.players[me].zones.battlefield.some((i) => g.cards[i]!.spec?.name === 'Food')).toBe(false)
+  expect((g.cards[sand] as unknown as { damage?: number }).damage).toBe(4)
+
+  // Gomu Gomu no Pistol: 3 damage to the other player.
+  await step(page, () => tutor(page, 'Gomu Gomu no Pistol'))
+  const pistol = await iidOf(page, me, 'hand', 'Gomu Gomu no Pistol')
+  await step(page, () => menu(page, pistol, 'Cast (to the stack)'))
+  await step(page, () => decision(page).locator(`[data-option="player:${foe}"]`).click())
+  await step(page, () => page.getByRole('button', { name: 'Resolve' }).last().click())
+  g = await game(page)
+  expect(g.players[foe].life).toBe(16)
+})

@@ -174,6 +174,8 @@ export interface ActivatedAbility extends AbilityBase {
   /** Zone the card must be in (default battlefield). */
   zone?: Zone
   oncePerTurn?: boolean
+  /** Only usable when this is true (Boast: "if it attacked this turn"). */
+  condition?: (x: ReadCtx) => boolean
   /** Non-mana costs, paid by the button before the effect. */
   pay?: (x: Ctx) => void
   effect: (x: Ctx) => void
@@ -201,6 +203,8 @@ export interface CastOption extends AbilityBase {
   kind: 'castOption'
   cost: string
   zones: Zone[]
+  /** Only usable when this is true. */
+  condition?: (x: ReadCtx) => boolean
   pay?: (x: Ctx) => void
   /** After it's on the stack (e.g. remember it was cast this way). */
   after?: (x: Ctx) => void

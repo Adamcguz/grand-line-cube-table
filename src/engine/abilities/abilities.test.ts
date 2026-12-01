@@ -217,6 +217,7 @@ describe('combat damage and deaths', () => {
 describe('coverage', () => {
   it('every script has at least one ability, static, reminder or a generic ability from its text', () => {
     for (const sc of ALL_SCRIPTS) {
+      if (sc.num.startsWith("token:")) continue // token scripts are checked by their card's test
       const s = table(cards)
       const iid = put(s, cards, sc.num, 0, 'battlefield')
       // A plain dual land has nothing to automate beyond tapping for mana.
