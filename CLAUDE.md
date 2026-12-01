@@ -48,5 +48,5 @@ A single-computer web app for drafting, deck building and playing Adam's 540-car
 
 - [x] Milestone 1: Foundation: card data loader, card browser with filters (saved in IndexedDB), full-card zoom, rotate prompt, PWA, GitHub Pages deploy. 14 unit + 18 e2e tests.
 - [x] Milestone 2: Draft: setup (1–4 humans, 2–8 seats, Power rule, timer), Power/Regular packs, PRD bot scoring, pass screen with undo, pick screen (zoom → Pick, double-click), results with bot pools and owner-gated human pools, IndexedDB resume. Engine in `src/engine/draft.ts`. 37 unit + 29 e2e tests (full 2-human draft runs on desktop and phone).
-- [ ] Milestone 3: Deck building
+- [x] Milestone 3: Deck building: Decks list behind a pass-to-owner gate, Build decks from a finished draft, import (this app's export, Draftmancer/MTGA text, accent-insensitive names), builder with Deck/Sideboard columns by mana value, dnd-kit drag (mouse + touch hold; pointer-based drops, companion slot wins), zoom actions as a non-drag fallback, basics (popover on short screens) + Auto lands, companion conditions read from card text (Kureha, Pappag), lock/unlock, undo, export. Engine in `src/engine/deck.ts`. 48 unit + 38 e2e tests. Deferred to M4: Practice table and between-games sideboard swap list.
 - [ ] Milestone 4: Play table

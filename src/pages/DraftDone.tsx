@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import type { Card } from '../engine/cards'
 import { type DraftState, topColors } from '../engine/draft'
 import { CardZoom } from '../components/CardZoom'
 import { ColorCount, PoolView } from '../components/PoolView'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import { useDraftStore } from '../store/useDraftStore'
+import { useDeckStore } from '../store/useDeckStore'
 
 const btn = 'min-h-11 rounded-lg px-3 font-medium'
 
@@ -15,6 +16,8 @@ const btn = 'min-h-11 rounded-lg px-3 font-medium'
  */
 export function DraftDone({ draft }: { draft: DraftState }) {
   const cards = useDraftStore((s) => s.cards)
+  const createFromDraft = useDeckStore((s) => s.createFromDraft)
+  const navigate = useNavigate()
   const [seat, setSeat] = useState<number | null>(null)
   const [revealed, setRevealed] = useState<number | null>(null)
   const [zoom, setZoom] = useState<Card | null>(null)
@@ -36,11 +39,13 @@ export function DraftDone({ draft }: { draft: DraftState }) {
         <span className="flex-1" />
         <button
           type="button"
-          disabled
-          title="Deck building arrives in Milestone 3"
-          className={`${btn} bg-slate-800 text-slate-500`}
+          onClick={() => {
+            createFromDraft(draft)
+            navigate('/decks')
+          }}
+          className={`${btn} bg-amber-400 font-semibold text-slate-950 hover:bg-amber-300`}
         >
-          Build decks (soon)
+          Build decks
         </button>
         <Link to="/draft/new" className={`${btn} flex items-center bg-slate-800 text-slate-200 hover:bg-slate-700`}>
           New draft

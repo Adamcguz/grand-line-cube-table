@@ -14,7 +14,8 @@ export interface ZoomAction {
 interface Props {
   card: Card | null
   onClose: () => void
-  action?: ZoomAction
+  /** One action, or several (e.g. "To deck" and "Make companion"). */
+  action?: ZoomAction | ZoomAction[]
 }
 
 /** Full-card zoom: the whole card is always visible (object-fit: contain, never cropped). */
@@ -30,8 +31,9 @@ export function CardZoom({ card, onClose, action }: Props) {
   return <ZoomBody card={card} onClose={onClose} action={action} />
 }
 
-function ZoomBody({ card, onClose, action }: { card: Card; onClose: () => void; action?: ZoomAction }) {
+function ZoomBody({ card, onClose, action }: { card: Card; onClose: () => void; action?: ZoomAction | ZoomAction[] }) {
   const { src, failed, onError } = useCardSrc(card)
+  const actions = action ? (Array.isArray(action) ? action : [action]) : []
   return (
     <div
       role="dialog"
@@ -40,7 +42,7 @@ function ZoomBody({ card, onClose, action }: { card: Card; onClose: () => void; 
       onClick={onClose}
       className="fixed inset-0 z-50 flex items-center justify-center gap-6 bg-black/85 p-[2vmin] backdrop-blur-sm"
     >
-      <div className={`flex h-full min-h-0 items-center justify-center gap-[2vmin] ${action ? 'flex-row' : ''}`}>
+      <div className={`flex h-full min-h-0 items-center justify-center gap-[2vmin] ${actions.length ? 'flex-row' : ''}`}>
         {failed ? (
           <div className="rounded-xl bg-slate-800 p-6 text-slate-100">{card.name}</div>
         ) : (
@@ -49,24 +51,27 @@ function ZoomBody({ card, onClose, action }: { card: Card; onClose: () => void; 
             src={src}
             alt={card.name}
             onError={onError}
-            className={`max-h-[94vh] rounded-[3%] object-contain shadow-2xl lg:max-w-[60vw] ${action ? 'max-w-[70vw]' : 'max-w-[94vw]'}`}
+            className={`max-h-[94vh] rounded-[3%] object-contain shadow-2xl lg:max-w-[60vw] ${actions.length ? 'max-w-[70vw]' : 'max-w-[94vw]'}`}
             style={{ aspectRatio: '488 / 683' }}
           />
         )}
-        {action && (
+        {actions.length > 0 && (
           <div className="flex shrink-0 flex-col gap-2" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              data-testid="zoom-action"
-              disabled={action.disabled}
-              onClick={() => {
-                action.onClick()
-                onClose()
-              }}
-              className="min-h-11 min-w-28 rounded-lg bg-amber-400 px-4 font-semibold text-slate-950 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-400"
-            >
-              {action.disabled ? (action.disabledLabel ?? action.label) : action.label}
-            </button>
+            {actions.map((a, i) => (
+              <button
+                key={a.label}
+                type="button"
+                data-testid={i === 0 ? 'zoom-action' : undefined}
+                disabled={a.disabled}
+                onClick={() => {
+                  a.onClick()
+                  onClose()
+                }}
+                className={`min-h-11 min-w-28 rounded-lg px-4 font-semibold disabled:bg-slate-700 disabled:text-slate-400 ${i === 0 ? 'bg-amber-400 text-slate-950 hover:bg-amber-300' : 'bg-slate-200 text-slate-900 hover:bg-white'}`}
+              >
+                {a.disabled ? (a.disabledLabel ?? a.label) : a.label}
+              </button>
+            ))}
             <button
               type="button"
               onClick={onClose}

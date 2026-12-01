@@ -1,6 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie'
 
 import type { DraftState } from './engine/draft'
+import type { Deck } from './engine/deck'
 
 /** Generic key/value settings (filters, preferences, the current draft id). */
 export interface SettingRow {
@@ -16,9 +17,17 @@ export interface DraftRow {
   updatedAt: number
 }
 
+export interface DeckRow {
+  id: string
+  deck: Deck
+  createdAt: number
+  updatedAt: number
+}
+
 export const db = new Dexie('grand-line-cube-table') as Dexie & {
   settings: EntityTable<SettingRow, 'key'>
   drafts: EntityTable<DraftRow, 'id'>
+  decks: EntityTable<DeckRow, 'id'>
 }
 
 db.version(1).stores({
@@ -27,6 +36,11 @@ db.version(1).stores({
 db.version(2).stores({
   settings: 'key',
   drafts: 'id, updatedAt',
+})
+db.version(3).stores({
+  settings: 'key',
+  drafts: 'id, updatedAt',
+  decks: 'id, createdAt',
 })
 
 export async function loadSetting<T>(key: string): Promise<T | undefined> {
@@ -59,5 +73,29 @@ export async function loadDraft(id: string): Promise<DraftRow | undefined> {
     return await db.drafts.get(id)
   } catch {
     return undefined
+  }
+}
+
+export async function loadDecks(): Promise<DeckRow[]> {
+  try {
+    return await db.decks.orderBy('createdAt').toArray()
+  } catch {
+    return []
+  }
+}
+
+export async function saveDeck(row: DeckRow): Promise<void> {
+  try {
+    await db.decks.put(row)
+  } catch {
+    // Storage blocked: the deck still works this session.
+  }
+}
+
+export async function deleteDeck(id: string): Promise<void> {
+  try {
+    await db.decks.delete(id)
+  } catch {
+    // ignore
   }
 }

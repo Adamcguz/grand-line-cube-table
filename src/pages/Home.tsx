@@ -14,7 +14,7 @@ export function Home() {
           ready: true,
         }
       : { to: '/draft/new', title: 'Draft', blurb: 'Booster draft vs. bots', ready: true },
-    { to: '/decks', title: 'Decks', blurb: 'Build from your pool', ready: false },
+    { to: '/decks', title: 'Decks', blurb: 'Build from your pool', ready: true },
     { to: '/play', title: 'Play', blurb: 'Pass-and-play table', ready: false },
   ]
   return (
