@@ -1,0 +1,52 @@
+# Grand Line Cube Table
+
+A single-computer web app for drafting, deck building and playing Adam's 540-card One Piece MTG cube. Players pass one computer (or phone) back and forth. There is no server. **Read `PRD.md` before any work. It is the spec.**
+
+## How we work
+
+- Build **one milestone at a time** (PRD → "Milestones and acceptance criteria"). Start each one in plan mode, show the plan, wait for approval, then build.
+- A milestone is done only when its "Done when" checks pass. Add tests that prove them.
+- After each milestone, update the **Status** section at the bottom of this file and commit.
+- Keep changes small and commit often, with clear messages.
+
+## Stack
+
+- Vite + React + TypeScript (strict), Tailwind, dnd-kit (drag and drop, including touch), Zustand.
+- Saving: IndexedDB via Dexie, after every action.
+- Tests: Vitest (reducers, bots, deck checks), Playwright (pass screen, mobile landscape).
+- Deploy: GitHub Pages through a GitHub Actions workflow on every push to `main`. Set Vite's `base` to `/grand-line-cube-table/`.
+- Installable PWA (manifest + service worker that caches the app and card images).
+
+## Data (do not edit by hand)
+
+- `public/data/cards.json`: all 540 cards. Fields are `num`, `name`, `cost`, `manaValue`, `color`, `type`, `pt`, `text`, `rarity`, `rating` (0–10, used by bots), `power` (Power Nine) and optional `flavor` / `crews`. Image URL = `imageBase + num + ".jpg"`, falling back to `imageFallbackBase`. The card back is `back.jpg`.
+- `public/data/tokens.json`: one-click Treasure and Food tokens, plus every token-making sentence in the cube (`tokenSources`), used as presets in the Create Token dialog.
+- The cube owner regenerates these files. If data looks wrong, flag it; don't patch it in code.
+
+## Architecture rules
+
+- **All game, draft and deck logic lives in pure reducers** in `src/engine/` with no React, no DOM, no IndexedDB and no `Math.random` inside them. Pass randomness in as a seeded RNG. The reducers must stay pure so a server can run them later for online play.
+- Every user action is a typed object in a discriminated union (`src/engine/actions.ts`). Components dispatch actions; they never mutate state.
+- Every action appends a human-readable log entry. Undo = restore the previous state snapshot.
+- **Hidden information:** the view renders a hand, a library or a face-down card face up only when the current `holder` may see it. Anything else renders as `back.jpg`. A pass screen (no card faces visible) appears whenever `holder` changes.
+- The table is a tabletop simulator, not a rules engine. Don't enforce Magic rules unless the PRD says so (deck size, companion check, Power draft rule).
+
+## UI rules
+
+- Clicking or tapping any card opens a zoom showing the **whole card** (object-fit: contain, never cropped).
+- Every screen must work on a phone in **landscape** (test at 844×390 and 1180×820). In portrait, show "Rotate your device".
+- Long-press = right-click menu on touch. Touch targets ≥ 44 px.
+
+## Commands
+
+- `npm run dev`: local dev server
+- `npm test`: Vitest
+- `npm run test:e2e`: Playwright
+- `npm run build`: production build (must pass before every commit)
+
+## Status
+
+- [ ] Milestone 1: Foundation
+- [ ] Milestone 2: Draft
+- [ ] Milestone 3: Deck building
+- [ ] Milestone 4: Play table
