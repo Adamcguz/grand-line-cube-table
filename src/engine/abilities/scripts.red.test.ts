@@ -537,7 +537,7 @@ describe('red', () => {
     expect(s.cards[mine]!.damage).toBe(3)
     s = endTurn(s, 2)
     s = use(s, w, 'loyalty-3')
-    expect(pt(s, tokens(s, 0, 'Giant')[0]!)).toBe('5/5')
+    expect(pt(s, tokens(s, 0, 'Giant')[0]!)).toBe('7/7') // 5/5, plus Jarul's +2/+2 for other Giants
   })
 
   it('#282 The Tale of Oden: Samurai, loot, then Oden’s Spirit', () => {

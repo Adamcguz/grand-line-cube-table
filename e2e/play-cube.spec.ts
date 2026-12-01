@@ -231,3 +231,43 @@ test('red: divided damage, a sacrifice-cost ability and burn to a player', async
   g = await game(page)
   expect(g.players[foe].life).toBe(16)
 })
+
+test('green: a land becomes a creature, a two-step land search and an Aura cast with bestow', async ({ page }, info) => {
+  test.skip(info.project.name === 'tablet-landscape', 'Runs on desktop and phone; tablet shares the desktop layout.')
+  test.setTimeout(180_000)
+  const { me } = await start(page, ['Mont Blanc Cricket, Jaya Explorer', 'Elbaph Harvest', 'Spirit of Zou', 'Sandersonia, Boa Sister'])
+
+  // Elbaph Harvest: pick two basics, then which one goes onto the battlefield tapped.
+  await step(page, () => tutor(page, 'Elbaph Harvest'))
+  const harvest = await iidOf(page, me, 'hand', 'Elbaph Harvest')
+  await step(page, () => menu(page, harvest, 'Cast (to the stack)'))
+  await step(page, () => page.getByRole('button', { name: 'Resolve' }).last().click())
+  await expect(decision(page).getByTestId('ask-cards')).toBeVisible()
+  await step(page, () => decision(page).locator('[data-option]').nth(0).click())
+  await step(page, () => decision(page).locator('[data-option]').nth(1).click())
+  await step(page, () => decision(page).getByTestId('ask-confirm').click())
+  await expect(decision(page).getByTestId('ask-cards')).toBeVisible()
+  await step(page, () => decision(page).locator('[data-option]').first().click())
+  await step(page, () => decision(page).getByTestId('ask-confirm').click())
+  let g = await game(page)
+  const land = g.players[me].zones.battlefield.find((i) => g.cards[i]!.basic)!
+  expect(g.cards[land]!.tapped).toBe(true)
+
+  // Mont Blanc Cricket +1: the land untaps and becomes a 4/4 creature.
+  const cricket = await play(page, me, 'Mont Blanc Cricket')
+  await step(page, () => menu(page, cricket, /^\+1: Untap a land/))
+  g = await game(page)
+  expect(g.cards[land]!.tapped).toBe(false)
+  await expect(card(page, land).locator('[data-pt]')).toHaveAttribute('data-pt', '4/4')
+
+  // Spirit of Zou, cast with bestow onto Sandersonia.
+  const sand = await play(page, me, 'Sandersonia')
+  await step(page, () => tutor(page, 'Spirit of Zou'))
+  const zou = await iidOf(page, me, 'hand', 'Spirit of Zou')
+  await step(page, () => menu(page, zou, /^Cast with bestow/))
+  await step(page, () => decision(page).locator(`[data-option="${sand}"]`).click().catch(() => {}))
+  await step(page, () => page.getByRole('button', { name: 'Resolve' }).last().click())
+  g = await game(page)
+  expect(g.cards[zou]!.attachedTo).toBe(sand)
+  await expect(card(page, sand).locator('[data-pt]')).toHaveAttribute('data-pt', '4/5')
+})

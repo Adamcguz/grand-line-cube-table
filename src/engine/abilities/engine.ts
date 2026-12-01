@@ -128,7 +128,7 @@ function execute(base: GameState, run: AbilityRun, answers: unknown[], cards: Ca
       if (ab.kind === 'castOption') runCastOption(x, ab, src, cards)
       sp?.targets?.(x)
       const c = s.cards[run.source]
-      if (c && sp?.targets) {
+      if (c && (sp?.targets || x.picked.length)) {
         c.targets = x.picked
         if (x.picked.length) log(s, `${instanceName(c, cards)} targets ${x.picked.map((t) => (t.startsWith('player:') ? s.players[Number(t.slice(7)) as P].name : x.name(t))).join(', ')}`)
       }
@@ -290,6 +290,8 @@ function processEvent(s: GameState, e: GameEvent, cards: Cards) {
       }
       if (!hit) continue
       const run: AbilityRun = { num: c.num ?? `token:${c.spec?.name}`, ability: ab.id, source: c.iid, controller, event: e }
+      // A token that left play no longer exists: its own "dies" ability runs from how it was.
+      if (selfLeaves && !s.cards[c.iid]) run.data = { lki: c }
       // "Enters tapped" and replacement-style abilities ("…exile it instead") go first.
       if (ab.id === 'entersTapped' || ab.id.startsWith('replace')) first.push(run)
       else runs.push(run)

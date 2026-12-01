@@ -91,6 +91,8 @@ export function derivedStats(state: GameState, iid: string, cards: Record<string
   const script = scriptFor(c)
   const text = c.spec?.text ?? card?.text ?? ''
   let [power, toughness] = parsePT(c.spec?.pt ?? card?.pt)
+  // "It becomes a 4/4 creature that's still a land" (for as long as it stays on the battlefield).
+  if (typeof c.memo?.basePT === 'string') [power, toughness] = parsePT(c.memo.basePT)
   if (c.eot?.setPT) [power, toughness] = c.eot.setPT
   let types = baseTypes(c, cards)
   const keywords = new Set<string>(script?.keywords ?? printedKeywords(text))
