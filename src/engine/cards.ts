@@ -54,6 +54,14 @@ export function imageUrl(card: Pick<Card, 'num'>, base: string): string {
   return `${base}${card.num}.jpg`
 }
 
+/**
+ * The card back lives at the root of the image repo, one folder above `cards/`
+ * (e.g. …/grand-line-cube@main/back.jpg), so it resolves against the parent of the image base.
+ */
+export function cardBackUrl(base: string, cardBack: string): string {
+  return new URL(`../${cardBack}`, base).href
+}
+
 export function cardColors(card: Pick<Card, 'color'>): ColorLetter[] {
   return COLORS.filter((c) => card.color.includes(c))
 }

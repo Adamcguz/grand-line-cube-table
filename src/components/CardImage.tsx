@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { imageUrl, type Card } from '../engine/cards'
+import { cardBackUrl, imageUrl, type Card } from '../engine/cards'
 import { useCardStore } from '../store/useCardStore'
 
 /** Image URL for a card (or the card back), with jsDelivr first and raw GitHub as a fallback. */
@@ -8,7 +8,7 @@ export function useCardSrc(card: Card | undefined, faceDown = false) {
   const [useFallback, setUseFallback] = useState(false)
   const [failed, setFailed] = useState(false)
   const base = useFallback ? data?.imageFallbackBase : data?.imageBase
-  const src = !data || !base ? undefined : faceDown || !card ? `${base}${data.cardBack}` : imageUrl(card, base)
+  const src = !data || !base ? undefined : faceDown || !card ? cardBackUrl(base, data.cardBack) : imageUrl(card, base)
   const onError = () => (useFallback ? setFailed(true) : setUseFallback(true))
   return { src, failed, onError }
 }

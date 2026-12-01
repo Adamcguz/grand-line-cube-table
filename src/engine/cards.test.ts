@@ -5,6 +5,7 @@ import {
   EXPECTED_CARD_COUNT,
   filterCards,
   imageUrl,
+  cardBackUrl,
   parseCardData,
   sortCards,
   type Card,
@@ -96,5 +97,12 @@ describe('sortCards', () => {
     const sorted = sortCards(cards, 'manaValue')
     expect((sorted[0] as Card).manaValue).toBe(0)
     expect(byName("Roger's Treasure").manaValue).toBe(0)
+  })
+})
+
+describe('card back', () => {
+  it('resolves to the image repo root, next to the cards folder', () => {
+    expect(cardBackUrl(data.imageBase, data.cardBack)).toBe('https://cdn.jsdelivr.net/gh/Adamcguz/grand-line-cube@main/back.jpg')
+    expect(cardBackUrl(data.imageFallbackBase, data.cardBack)).toBe('https://raw.githubusercontent.com/Adamcguz/grand-line-cube/main/back.jpg')
   })
 })

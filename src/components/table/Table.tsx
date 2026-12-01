@@ -207,10 +207,8 @@ export function Table({ game }: { game: GameState }) {
         )}
       </DragOverlay>
 
-      <TableZoom game={game} iid={zoom} viewer={viewer} onClose={() => setZoom(null)} onMenu={setMenu} />
-      {menu && <CardMenu game={game} iid={menu} viewer={viewer} onClose={() => setMenu(null)} onAttachMode={setAttaching} />}
       {overlay?.kind === 'zone' && (
-        <ZoneSheet game={game} player={overlay.player} zone={overlay.zone} viewer={viewer} onZoom={setZoom} onMenu={(i) => setMenu(i)} onClose={() => setOverlay(null)} />
+        <ZoneSheet game={game} player={overlay.player} zone={overlay.zone} viewer={viewer} onZoom={setZoom} onMenu={(i) => { setOverlay(null); setMenu(i) }} onClose={() => setOverlay(null)} />
       )}
       {overlay?.kind === 'library' && (
         <LibrarySheet
@@ -230,6 +228,9 @@ export function Table({ game }: { game: GameState }) {
       {overlay?.kind === 'log' && <LogSheet game={game} onClose={() => setOverlay(null)} />}
       {showTopLook && pv?.kind === 'topLook' && <ArrangePanel game={game} player={pv.owner} iids={pv.iids} mode="katakuri" onDone={() => {}} />}
       {showHandReveal && <RevealedHand game={game} onDone={() => dispatch({ type: 'game/closePrivate' })} />}
+      {/* Zoom and the card menu draw above any open sheet. */}
+      <TableZoom game={game} iid={zoom} viewer={viewer} onClose={() => setZoom(null)} onMenu={setMenu} />
+      {menu && <CardMenu game={game} iid={menu} viewer={viewer} onClose={() => setMenu(null)} onAttachMode={setAttaching} />}
     </DndContext>
   )
 }

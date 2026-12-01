@@ -14,6 +14,8 @@ interface Inst {
   controller: 0 | 1
   tapped: boolean
   row: string
+  attachedTo: string | null
+  isToken: boolean
 }
 interface PlayerState {
   name: string
@@ -29,8 +31,9 @@ export interface Game {
   phase: string
   players: [PlayerState, PlayerState]
   cards: Record<string, Inst>
-  combat: { attacks: { iid: string }[]; blocks: { iid: string }[] }
+  combat: { attacks: { iid: string }[]; blocks: { iid: string; blocking: string }[] }
   privateView: unknown
+  controlNextTurn: { controller: 0 | 1; controlled: 0 | 1; active: boolean } | null
   winner: 0 | 1 | null
   log: { text: string }[]
 }
@@ -91,7 +94,14 @@ export async function assertHiddenHand(page: Page): Promise<number> {
   const hidden = g.players[nonHolder].zones.hand
   // Exceptions the PRD allows on purpose: a revealed hand, or controlling their turn (Uranus).
   const pv = g.privateView as { kind?: string; viewer?: number } | null
-  const allowed = pv?.kind === 'hand' && pv.viewer === holder
+  const cnt = g.controlNextTurn
+  const allowed =
+    (pv?.kind === 'hand' && pv.viewer === holder) ||
+    // Uranus: the controller sees the controlled player's hand during that turn (PRD).
+    (!!cnt?.active && cnt.controller === holder && cnt.controlled === nonHolder)
   if (!allowed) expect(hidden.filter((i) => shown.has(i))).toEqual([])
   return hidden.length
 }
+
+/** "Ask for a response" (shortened to "Respond?" on phones). */
+export const askResponse = (page: Page) => page.getByRole('button', { name: /^(Ask for a response|Respond\?)$/ })

@@ -9,9 +9,11 @@ import type { Page } from '@playwright/test'
 export async function serveLocalCardImages(page: Page) {
   const dir = process.env.LOCAL_CARDS_DIR
   if (!dir || !existsSync(dir)) return
-  await page.route(/grand-line-cube(@main)?\/(main\/)?cards\/([\w.]+\.jpg)/, (route) => {
-    const file = /cards\/([\w.]+\.jpg)/.exec(route.request().url())?.[1]
-    const path = file ? join(dir, file) : ''
+  await page.route(/grand-line-cube(@main)?\/(main\/)?(cards\/)?[\w.]+\.jpg/, (route) => {
+    const url = route.request().url()
+    const file = /cards\/([\w.]+\.jpg)/.exec(url)?.[1]
+    // The card back sits at the repo root, one folder above cards/.
+    const path = file ? join(dir, file) : /\/back\.jpg$/.test(url) ? join(dir, '..', 'back.jpg') : ''
     if (path && existsSync(path)) {
       return route.fulfill({ status: 200, contentType: 'image/jpeg', body: readFileSync(path) })
     }

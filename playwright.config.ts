@@ -11,6 +11,7 @@ export default defineConfig({
     baseURL: `http://localhost:${port}/grand-line-cube-table/`,
     // The service worker would hide image requests from page.route; block it in tests.
     serviceWorkers: 'block',
+    actionTimeout: 15_000,
   },
   webServer: {
     command: `npm run build && npx vite preview --port ${port} --strictPort`,
