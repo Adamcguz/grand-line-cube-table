@@ -41,12 +41,12 @@ A single-computer web app for drafting, deck building and playing Adam's 540-car
 
 - `npm run dev`: local dev server
 - `npm test`: Vitest
-- `npm run test:e2e`: Playwright
+- `npm run test:e2e`: Playwright (desktop, phone-landscape and tablet-landscape projects). Set `LOCAL_CARDS_DIR` to a checkout of `Adamcguz/grand-line-cube/cards` to serve card images from disk instead of the CDN.
 - `npm run build`: production build (must pass before every commit)
 
 ## Status
 
-- [ ] Milestone 1: Foundation
+- [x] Milestone 1: Foundation: card data loader, card browser with filters (saved in IndexedDB), full-card zoom, rotate prompt, PWA, GitHub Pages deploy. 14 unit + 18 e2e tests.
 - [ ] Milestone 2: Draft
 - [ ] Milestone 3: Deck building
 - [ ] Milestone 4: Play table
