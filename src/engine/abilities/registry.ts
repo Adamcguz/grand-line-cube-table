@@ -11,8 +11,9 @@ import { blackScripts } from './scripts/black'
 import { redScripts } from './scripts/red'
 import { greenScripts } from './scripts/green'
 import { multiScripts } from './scripts/multi'
+import { artifactScripts } from './scripts/artifacts'
 
-export const ALL_SCRIPTS: Script[] = [...kurehaScripts, ...thrillerScripts, ...morgansScripts, ...whiteScripts, ...blueScripts, ...blackScripts, ...redScripts, ...greenScripts, ...multiScripts]
+export const ALL_SCRIPTS: Script[] = [...kurehaScripts, ...thrillerScripts, ...morgansScripts, ...whiteScripts, ...blueScripts, ...blackScripts, ...redScripts, ...greenScripts, ...multiScripts, ...artifactScripts]
 
 export const SCRIPTS: Map<string, Script> = new Map(ALL_SCRIPTS.map((s) => [s.num, s]))
 

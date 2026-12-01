@@ -305,3 +305,31 @@ test('multicolor: an emblem, ninjutsu during combat and a stolen creature', asyn
   g = await game(page)
   expect(g.cards[sand]!.controller).toBe(me)
 })
+
+test('artifacts: a living weapon, a sacrifice for damage and a Vivre Card', async ({ page }, info) => {
+  test.skip(info.project.name === 'tablet-landscape', 'Runs on desktop and phone; tablet shares the desktop layout.')
+  test.setTimeout(180_000)
+  const { me, foe } = await start(page, ['Wado Ichimonji, Sword of Kuina', 'Flame Dial', 'Vivre Card of Shanks', 'Shanks, Red-Haired Emperor'])
+
+  // Wado Ichimonji makes a Germ and equips it: 4/4.
+  await play(page, me, 'Wado Ichimonji')
+  let g = await game(page)
+  const germ = g.players[me].zones.battlefield.find((i) => g.cards[i]!.spec?.name === 'Phyrexian Germ')!
+  await expect(card(page, germ).locator('[data-pt]')).toHaveAttribute('data-pt', '4/4')
+
+  // Flame Dial: sacrifice it for 2 damage to the other player.
+  const dial = await play(page, me, 'Flame Dial')
+  await step(page, () => menu(page, dial, /^2 damage to any target/))
+  await step(page, () => decision(page).locator(`[data-option="player:${foe}"]`).click())
+  g = await game(page)
+  expect(g.players[foe].life).toBe(18)
+  expect(g.cards[dial]!.zone).toBe('graveyard')
+
+  // Vivre Card of Shanks draws when Shanks enters.
+  await play(page, me, 'Vivre Card of Shanks')
+  const hand = (await game(page)).players[me].zones.hand.length
+  await play(page, me, 'Shanks')
+  g = await game(page)
+  expect(g.players[me].zones.hand.length).toBe(hand + 1) // Shanks was searched up and played; the Vivre Card drew one
+  await expect(page.getByTestId('trigger-feed')).toContainText('Draw a card')
+})
