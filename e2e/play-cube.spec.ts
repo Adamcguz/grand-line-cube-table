@@ -145,3 +145,47 @@ test('blue: a counterspell, looking at a hand, and a creature that enters as a c
   g = await game(page)
   expect(g.cards[brulee]!.num).toBe(g.cards[g.players[me].zones.battlefield.find((i) => i !== brulee && g.cards[i]!.num && !g.cards[i]!.basic)!]!.num)
 })
+
+test('black: a hand attack, a planeswalker and a sacrifice cost', async ({ page }, info) => {
+  test.skip(info.project.name === 'tablet-landscape', 'Runs on desktop and phone; tablet shares the desktop layout.')
+  test.setTimeout(180_000)
+  const { me, foe } = await start(page, ["Agent's Report", 'Perona, Ghost Princess', 'Kurozumi Curse', 'Mink Courier', 'Sandersonia, Boa Sister'])
+
+  // The other player keeps Mink Courier in hand.
+  await passOver(page)
+  await step(page, () => tutor(page, 'Mink Courier'))
+  await passOver(page)
+
+  // Agent's Report: their hand is revealed to the caster only; the chosen card is discarded.
+  const courier = await iidOf(page, foe, 'hand', 'Mink Courier')
+  await step(page, () => tutor(page, "Agent's Report"))
+  const report = await iidOf(page, me, 'hand', "Agent's Report")
+  await step(page, () => menu(page, report, 'Cast (to the stack)'))
+  await step(page, () => decision(page).locator(`[data-option="player:${foe}"]`).click())
+  await step(page, () => page.getByRole('button', { name: 'Resolve' }).last().click())
+  // With more than one nonland card in their hand, the caster chooses (seeing their hand).
+  if (await decision(page).getByTestId('ask-cards').isVisible()) {
+    await step(page, () => decision(page).locator(`[data-option="${courier}"]`).click())
+    await step(page, () => decision(page).getByTestId('ask-confirm').click())
+  }
+  let g = await game(page)
+  expect(g.cards[courier]!.zone).toBe('graveyard')
+
+  // Perona: +1 makes a flying Spirit.
+  const perona = await play(page, me, 'Perona')
+  await step(page, () => menu(page, perona, /^\+1: Create a 1\/1 flying Spirit/))
+  g = await game(page)
+  expect(g.players[me].zones.battlefield.some((i) => g.cards[i]!.spec?.name === 'Spirit')).toBe(true)
+
+  // Kurozumi Curse: sacrifice a creature to draw; the other player sacrifices one too.
+  await passOver(page)
+  const sand = await play(page, foe, 'Sandersonia')
+  await passOver(page)
+  const curse = await play(page, me, 'Kurozumi Curse')
+  const hand = (await game(page)).players[me].zones.hand.length
+  // Each side has one creature, so both sacrifices happen without a question.
+  await step(page, () => menu(page, curse, /^Draw a card/))
+  g = await game(page)
+  expect(g.cards[sand]!.zone).toBe('graveyard')
+  expect(g.players[me].zones.hand.length).toBe(hand + 1)
+})

@@ -18,6 +18,7 @@ import {
 } from '../game'
 import { baseTypes, derivedStats, eachStatic, hasWord } from './derived'
 import { SCRIPTS } from './registry'
+import { createRng } from '../rng'
 import { FOOD, TREASURE } from './dsl'
 import type { Ctx, Derived, ReadCtx, Target } from './types'
 
@@ -327,6 +328,7 @@ export class CtxImpl implements Ctx {
         c.damage = (c.damage ?? 0) + n
         if (src?.keywords.includes('deathtouch')) c.deathtouched = true
       }
+      ;(this.state.events ??= []).push({ type: 'damaged', iid: target, amount: n, source, combat })
       this.log(`${this.name(source)} dealt ${n} damage to ${this.name(target)}`)
     }
     if (src?.keywords.includes('lifelink')) {
@@ -352,6 +354,7 @@ export class CtxImpl implements Ctx {
     const c = this.state.cards[iid]
     if (!c || c.zone !== 'battlefield') return
     const n = this.name(iid)
+    ;(this.state.events ??= []).push({ type: 'sacrificed', iid, controller: c.controller, lki: structuredClone(c) })
     moveCard(this.state, this.cards, iid, 'graveyard')
     this.log(`${this.pn(c.controller)} sacrificed ${n}`)
   }
@@ -503,7 +506,7 @@ export class CtxImpl implements Ctx {
     if (c) c.note = text
   }
 
-  delay(when: 'nextEndStep' | 'yourNextUpkeep' | 'nextUpkeep' | 'yourNextMain1', ability: string, data: Record<string, unknown> = {}) {
+  delay(when: 'nextEndStep' | 'yourNextEndStep' | 'yourNextUpkeep' | 'nextUpkeep' | 'yourNextMain1', ability: string, data: Record<string, unknown> = {}) {
     const src = this.state.cards[this.self]
     const num = src?.num ?? (src?.spec ? `token:${src.spec.name}` : '')
     ;(this.state.delayed ??= []).push({ when, turnSet: this.state.turn, run: { num, ability, source: this.self, controller: this.me, data } })
@@ -599,6 +602,15 @@ export class CtxImpl implements Ctx {
     }
     shuffleLibrary(this.state, p)
     this.log(`${this.pn(p)} shuffled the Power Nine into their library`)
+  }
+
+  random(list: string[], n: number): string[] {
+    const rng = createRng(this.state.rngState)
+    const pool = [...list]
+    const out: string[] = []
+    while (out.length < n && pool.length) out.push(pool.splice(rng.int(pool.length), 1)[0]!)
+    this.state.rngState = rng.state()
+    return out
   }
 
   win(p: P) {

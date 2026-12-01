@@ -220,6 +220,16 @@ function processEvent(s: GameState, e: GameEvent, cards: Cards) {
     moveCard(s, cards, e.iid, 'exile')
     log(s, `${instanceName(e.lki, cards)} was exiled instead`)
   }
+  if (e.type === 'attacks') {
+    s.turnFlags ??= {}
+    s.turnFlags[`attacked:${e.iid}`] = 1
+  }
+  // Davy Jones' Locker: "Whenever you cast a spell from your graveyard this turn, you lose 1 life."
+  if (e.type === 'cast' && e.from === 'graveyard' && s.turnFlags?.[`gyCastLoss:${e.controller}`]) {
+    s.players[e.controller].life -= 1
+    log(s, `${s.players[e.controller].name} lost 1 life (cast from the graveyard — Davy Jones' Locker)`)
+    ;(s.events ??= []).push({ type: 'lifeLoss', player: e.controller, amount: 1 })
+  }
   if (e.type === 'draw') {
     s.turnFlags ??= {}
     s.turnFlags[`draws:${e.player}`] = (s.turnFlags[`draws:${e.player}`] ?? 0) + 1
@@ -250,6 +260,7 @@ function processEvent(s: GameState, e: GameEvent, cards: Cards) {
     const fire = s.delayed.filter(
       (d) =>
         (d.when === 'nextEndStep' && e.phase === 'end') ||
+        (d.when === 'yourNextEndStep' && e.phase === 'end' && e.active === d.run.controller) ||
         (d.when === 'yourNextUpkeep' && e.phase === 'upkeep' && e.active === d.run.controller && s.turn > d.turnSet) ||
         (d.when === 'nextUpkeep' && e.phase === 'upkeep' && s.turn > d.turnSet) ||
         (d.when === 'yourNextMain1' && e.phase === 'main1' && e.active === d.run.controller && s.turn > d.turnSet),
@@ -338,7 +349,23 @@ function replaceGraveyardMoves(s: GameState, events: GameEvent[], cards: Cards) 
 function replaceDraws(s: GameState, events: GameEvent[], cards: Cards) {
   for (let i = 0; i < events.length; i++) {
     const e = events[i]!
-    if (e.type !== 'draw' || e.firstInDrawStep) continue
+    if (e.type !== 'draw') continue
+    // Soul Contract with Big Mom: its controller skips their draw step.
+    if (e.firstInDrawStep) {
+      let skip: string | null = null
+      eachStatic(s, (self, me) => makeRead(s, cards, self, me), (st, x) => {
+        if (!skip && st.skipDrawStep && x.me === e.player) skip = x.self
+      })
+      if (skip) {
+        const hand = s.players[e.player].zones.hand
+        const card = hand[hand.length - 1]
+        if (card) moveCard(s, cards, card, 'library', { position: 'top' })
+        log(s, `${s.players[e.player].name} skips their draw step (${instanceName(s.cards[skip]!, cards)})`)
+        events.splice(i, 1)
+        i--
+      }
+      continue
+    }
     let by: { iid: string; me: P } | null = null
     eachStatic(s, (self, me) => makeRead(s, cards, self, me), (st, x) => {
       if (!by && st.replaceOpponentDraw && x.me !== e.player) by = { iid: x.self, me: x.me }

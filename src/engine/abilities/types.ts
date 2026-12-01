@@ -98,7 +98,7 @@ export interface Ctx {
   /** A visible note on a card ("Playable by Claude — Big Mom"). */
   note(iid: string, text: string): void
   /** Run another ability of this card later ("at the beginning of the next end step"). */
-  delay(when: 'nextEndStep' | 'yourNextUpkeep' | 'nextUpkeep' | 'yourNextMain1', ability: string, data?: Record<string, unknown>): void
+  delay(when: 'nextEndStep' | 'yourNextEndStep' | 'yourNextUpkeep' | 'nextUpkeep' | 'yourNextMain1', ability: string, data?: Record<string, unknown>): void
   // ----- Milestone 6 -----
   /** This permanent becomes a copy of another card (until it leaves play). */
   becomeCopy(iid: string, of: string, except?: { types?: string[]; keywords?: string[] }): void
@@ -120,6 +120,8 @@ export interface Ctx {
   look(prompt: string, iids: string[], decider?: P): void
   /** Shuffle the Power Nine into a player's library (Professor Clover). */
   conjurePowerNine(p: P): void
+  /** Pick `n` of `list` at random (seeded, so replays pick the same). */
+  random(list: string[], n: number): string[]
   /** `p` wins the game. */
   win(p: P): void
   /** A per-turn flag for player-wide effects ("prevent all damage to you this turn"). */
@@ -225,6 +227,8 @@ export interface StaticAbility {
   grantAbilities?: string[]
   /** An opponent of this card's controller who would draw (except their first draw in their draw step) doesn't; this returns true to replace it (Hattori). */
   replaceOpponentDraw?: boolean
+  /** Its controller skips their draw step (Soul Contract with Big Mom). */
+  skipDrawStep?: boolean
   /** The matched permanents lose all abilities. */
   loseAbilities?: boolean
   /** Also applies to players: 'player:0' / 'player:1' are passed to `applies` for `prevent`. */

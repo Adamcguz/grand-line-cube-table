@@ -7,8 +7,9 @@ import { thrillerScripts } from './scripts/thrillerBark'
 import { morgansScripts } from './scripts/morgans'
 import { whiteScripts } from './scripts/white'
 import { blueScripts } from './scripts/blue'
+import { blackScripts } from './scripts/black'
 
-export const ALL_SCRIPTS: Script[] = [...kurehaScripts, ...thrillerScripts, ...morgansScripts, ...whiteScripts, ...blueScripts]
+export const ALL_SCRIPTS: Script[] = [...kurehaScripts, ...thrillerScripts, ...morgansScripts, ...whiteScripts, ...blueScripts, ...blackScripts]
 
 export const SCRIPTS: Map<string, Script> = new Map(ALL_SCRIPTS.map((s) => [s.num, s]))
 

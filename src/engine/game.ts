@@ -127,6 +127,10 @@ export type GameEvent =
   /** A card is about to be put into a graveyard from anywhere (replacement effects can redirect it). */
   | { type: 'toGraveyard'; iid: string; from: Zone }
   | { type: 'blocks'; iid: string; blocking: string; controller: P }
+  /** A permanent was sacrificed (by a card script). */
+  | { type: 'sacrificed'; iid: string; controller: P; lki: CardInstance }
+  /** A permanent was dealt damage (by a card script or combat). */
+  | { type: 'damaged'; iid: string; amount: number; source: string; combat: boolean }
   /** A player had to draw from an empty library. */
   | { type: 'drawEmpty'; player: P }
   /** A permanent became the target of a scripted spell or ability. */
@@ -168,7 +172,7 @@ export interface Pending extends AbilityRun {
 
 /** "At the beginning of the next end step…" */
 export interface Delayed {
-  when: 'nextEndStep' | 'yourNextUpkeep' | 'nextUpkeep' | 'yourNextMain1'
+  when: 'nextEndStep' | 'yourNextEndStep' | 'yourNextUpkeep' | 'nextUpkeep' | 'yourNextMain1'
   turnSet: number
   run: AbilityRun
 }
