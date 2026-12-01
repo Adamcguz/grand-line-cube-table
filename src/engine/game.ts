@@ -127,6 +127,8 @@ export type GameEvent =
   /** A card is about to be put into a graveyard from anywhere (replacement effects can redirect it). */
   | { type: 'toGraveyard'; iid: string; from: Zone }
   | { type: 'blocks'; iid: string; blocking: string; controller: P }
+  /** A player had to draw from an empty library. */
+  | { type: 'drawEmpty'; player: P }
   /** A permanent became the target of a scripted spell or ability. */
   | { type: 'targeted'; iid: string; by: string; controller: P }
 
@@ -166,7 +168,7 @@ export interface Pending extends AbilityRun {
 
 /** "At the beginning of the next end step…" */
 export interface Delayed {
-  when: 'nextEndStep' | 'yourNextUpkeep'
+  when: 'nextEndStep' | 'yourNextUpkeep' | 'nextUpkeep' | 'yourNextMain1'
   turnSet: number
   run: AbilityRun
 }
@@ -505,6 +507,7 @@ function drawCards(s: Draft, cards: CardIndex, p: P, n: number, firstInDrawStep 
     const top = s.players[p].zones.library[0]
     if (!top) {
       log(s, `${pname(s, p)} tried to draw from an empty library`)
+      ;(s.events ??= []).push({ type: 'drawEmpty', player: p })
       break
     }
     moveCard(s, cards, top, 'hand')

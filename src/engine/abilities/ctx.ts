@@ -356,13 +356,14 @@ export class CtxImpl implements Ctx {
     this.log(`${this.pn(c.controller)} sacrificed ${n}`)
   }
 
-  exile(iid: string, opts: { until?: string; faceDown?: boolean } = {}) {
+  exile(iid: string, opts: { until?: string; faceDown?: boolean; returnTo?: 'hand' } = {}) {
     const c = this.state.cards[iid]
     if (!c) return
     const n = this.name(iid)
     moveCard(this.state, this.cards, iid, 'exile', { faceDown: opts.faceDown })
     const after = this.state.cards[iid]
     if (after && opts.until) after.exiledBy = opts.until
+    if (after && opts.returnTo) after.memo = { ...(after.memo ?? {}), returnTo: opts.returnTo }
     this.log(`${n} was exiled${opts.until ? ` until ${this.name(opts.until)} leaves the battlefield` : ''}`)
   }
 
@@ -502,7 +503,7 @@ export class CtxImpl implements Ctx {
     if (c) c.note = text
   }
 
-  delay(when: 'nextEndStep' | 'yourNextUpkeep', ability: string, data: Record<string, unknown> = {}) {
+  delay(when: 'nextEndStep' | 'yourNextUpkeep' | 'nextUpkeep' | 'yourNextMain1', ability: string, data: Record<string, unknown> = {}) {
     const src = this.state.cards[this.self]
     const num = src?.num ?? (src?.spec ? `token:${src.spec.name}` : '')
     ;(this.state.delayed ??= []).push({ when, turnSet: this.state.turn, run: { num, ability, source: this.self, controller: this.me, data } })
@@ -583,6 +584,28 @@ export class CtxImpl implements Ctx {
     this.log(`${this.name(a)} fights ${this.name(b)}`)
     this.damage(b, pa, a)
     this.damage(a, pb, b)
+  }
+
+  look(prompt: string, iids: string[], decider: P = this.me) {
+    if (!iids.length) return
+    this.answer<string[]>({ kind: 'cards', prompt, decider, options: iids, min: 0, max: 0, reveal: iids })
+  }
+
+  conjurePowerNine(p: P) {
+    for (const card of Object.values(this.cards).filter((c) => c.power)) {
+      const c = makeInstance(this.state, { owner: p, zone: 'library', num: card.num }, this.cards)
+      this.state.cards[c.iid] = c
+      this.state.players[p].zones.library.push(c.iid)
+    }
+    shuffleLibrary(this.state, p)
+    this.log(`${this.pn(p)} shuffled the Power Nine into their library`)
+  }
+
+  win(p: P) {
+    if (this.state.solo) return
+    this.state.winner = p
+    this.state.stage = 'over'
+    this.log(`${this.pn(p)} wins the game`)
   }
 
   setTurnFlag(key: string, value = 1) {

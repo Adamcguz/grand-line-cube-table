@@ -168,6 +168,22 @@ export function genericAbilities(text: string, tokenName?: string): Ability[] {
     })
   }
 
+  if (/(^|\.\s)Delve\./.test(text)) {
+    out.push({
+      id: 'delve',
+      kind: 'castOption',
+      label: 'Cast with delve',
+      cost: 'Exile cards from your graveyard to pay for {1} each',
+      zones: ['hand'],
+      pay: (x) => {
+        const gy = x.zone(x.me, 'graveyard').filter((i) => i !== x.self)
+        const ex = x.choose('Delve: exile any number of cards from your graveyard (each pays for {1})', gy, { min: 0, max: gy.length })
+        for (const i of ex) x.exile(i)
+        x.log(`Delve: exiled ${ex.length} card${ex.length === 1 ? '' : 's'}`)
+      },
+    })
+  }
+
   // Mana abilities: on the honor system, the button taps the card and logs the mana.
   for (const m of text.matchAll(/(?:^|[.(]\s*)\{T\}(, Pay (\d+) life)?: (Add [^.)]+)[.)]/g)) {
     const life = m[2] ? Number(m[2]) : 0

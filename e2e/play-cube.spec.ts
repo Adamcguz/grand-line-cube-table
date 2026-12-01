@@ -101,3 +101,47 @@ test('white: a planeswalker, a color choice and a card that works from exile', a
   expect(g.cards[sand]!.zone).toBe('battlefield')
   expect(g.cards[sand]!.tapped).toBe(true)
 })
+
+test('blue: a counterspell, looking at a hand, and a creature that enters as a copy', async ({ page }, info) => {
+  test.skip(info.project.name === 'tablet-landscape', 'Runs on desktop and phone; tablet shares the desktop layout.')
+  test.setTimeout(180_000)
+  const { me, foe } = await start(page, ['Sandersonia, Boa Sister', 'Sea Prism Barrier', 'Wiretap Den Den', 'Charlotte Brûlée, Mirror Mistress', 'Mink Courier'])
+
+  // Sea Prism Barrier counters a creature spell on the stack, then scry 1.
+  await step(page, () => tutor(page, 'Sandersonia'))
+  const sand = await iidOf(page, me, 'hand', 'Sandersonia')
+  await step(page, () => menu(page, sand, 'Cast (to the stack)'))
+  await step(page, () => tutor(page, 'Sea Prism Barrier'))
+  const barrier = await iidOf(page, me, 'hand', 'Sea Prism Barrier')
+  await step(page, () => menu(page, barrier, 'Cast (to the stack)'))
+  // The newest spell on the stack is drawn last.
+  await step(page, () => page.getByRole('button', { name: 'Resolve' }).last().click())
+  await expect(decision(page).getByTestId('ask-arrange')).toBeVisible()
+  await step(page, () => decision(page).getByTestId('ask-confirm').click())
+  let g = await game(page)
+  expect(g.cards[sand]!.zone).toBe('graveyard')
+  expect(g.cards[barrier]!.zone).toBe('graveyard')
+
+  // Wiretap Den Den: look at the other player's hand (only the caster sees it), then draw.
+  await passOver(page)
+  await step(page, () => tutor(page, 'Mink Courier'))
+  await passOver(page)
+  await step(page, () => tutor(page, 'Wiretap Den Den'))
+  const wire = await iidOf(page, me, 'hand', 'Wiretap Den Den')
+  await step(page, () => menu(page, wire, 'Cast (to the stack)'))
+  await step(page, () => decision(page).locator(`[data-option="player:${foe}"]`).click())
+  await step(page, () => page.getByRole('button', { name: 'Resolve' }).first().click())
+  await expect(decision(page).getByTestId('ask-cards')).toBeVisible()
+  const handBefore = (await game(page)).players[me].zones.hand.length
+  await step(page, () => decision(page).getByTestId('ask-confirm').click())
+  g = await game(page)
+  expect(g.players[me].zones.hand.length).toBe(handBefore + 1)
+
+  // Charlotte Brûlée enters as a copy of Mink Courier.
+  await play(page, me, 'Mink Courier')
+  const brulee = await play(page, me, 'Charlotte Brûlée')
+  await expect(decision(page).getByTestId('ask-yesno')).toBeVisible()
+  await step(page, () => decision(page).getByRole('button', { name: 'Yes', exact: true }).click())
+  g = await game(page)
+  expect(g.cards[brulee]!.num).toBe(g.cards[g.players[me].zones.battlefield.find((i) => i !== brulee && g.cards[i]!.num && !g.cards[i]!.basic)!]!.num)
+})

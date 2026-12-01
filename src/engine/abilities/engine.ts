@@ -220,6 +220,10 @@ function processEvent(s: GameState, e: GameEvent, cards: Cards) {
     moveCard(s, cards, e.iid, 'exile')
     log(s, `${instanceName(e.lki, cards)} was exiled instead`)
   }
+  if (e.type === 'draw') {
+    s.turnFlags ??= {}
+    s.turnFlags[`draws:${e.player}`] = (s.turnFlags[`draws:${e.player}`] ?? 0) + 1
+  }
   if (e.type === 'lifeGain') {
     s.turnFlags ??= {}
     s.turnFlags[`gained:${e.player}`] = (s.turnFlags[`gained:${e.player}`] ?? 0) + e.amount
@@ -234,15 +238,21 @@ function processEvent(s: GameState, e: GameEvent, cards: Cards) {
     for (const c of Object.values(s.cards)) {
       if (c.exiledBy === e.iid && c.zone === 'exile') {
         c.exiledBy = undefined
-        moveCard(s, cards, c.iid, 'battlefield')
-        log(s, `${instanceName(c, cards)} returned to the battlefield (${instanceName(e.lki, cards)} left)`)
+        const toHand = c.memo?.returnTo === 'hand'
+        if (c.memo) delete c.memo.returnTo
+        moveCard(s, cards, c.iid, toHand ? 'hand' : 'battlefield')
+        log(s, `${instanceName(c, cards)} returned to ${toHand ? 'its owner’s hand' : 'the battlefield'} (${instanceName(e.lki, cards)} left)`)
       }
     }
   }
   // Delayed triggers.
   if (e.type === 'phase' && s.delayed?.length) {
     const fire = s.delayed.filter(
-      (d) => (d.when === 'nextEndStep' && e.phase === 'end') || (d.when === 'yourNextUpkeep' && e.phase === 'upkeep' && e.active === d.run.controller && s.turn > d.turnSet),
+      (d) =>
+        (d.when === 'nextEndStep' && e.phase === 'end') ||
+        (d.when === 'yourNextUpkeep' && e.phase === 'upkeep' && e.active === d.run.controller && s.turn > d.turnSet) ||
+        (d.when === 'nextUpkeep' && e.phase === 'upkeep' && s.turn > d.turnSet) ||
+        (d.when === 'yourNextMain1' && e.phase === 'main1' && e.active === d.run.controller && s.turn > d.turnSet),
     )
     if (fire.length) {
       s.delayed = s.delayed.filter((d) => !fire.includes(d))
@@ -286,7 +296,7 @@ function processEvent(s: GameState, e: GameEvent, cards: Cards) {
   }
   const leaving = e.type === 'leaves' ? e.iid : null
   for (const p of [s.active, other(s.active)] as P[]) {
-    for (const iid of [...s.players[p].zones.battlefield, ...s.players[p].zones.graveyard, ...s.players[p].zones.exile]) {
+    for (const iid of [...s.players[p].zones.battlefield, ...s.players[p].zones.graveyard, ...s.players[p].zones.exile, ...s.players[p].zones.stack]) {
       const c = s.cards[iid]
       if (c && iid !== leaving) consider(c, c.controller, false)
     }
@@ -324,6 +334,29 @@ function replaceGraveyardMoves(s: GameState, events: GameEvent[], cards: Cards) 
   }
 }
 
+/** Hattori: an opponent's extra draw becomes your Treasure instead (the card goes back on top). */
+function replaceDraws(s: GameState, events: GameEvent[], cards: Cards) {
+  for (let i = 0; i < events.length; i++) {
+    const e = events[i]!
+    if (e.type !== 'draw' || e.firstInDrawStep) continue
+    let by: { iid: string; me: P } | null = null
+    eachStatic(s, (self, me) => makeRead(s, cards, self, me), (st, x) => {
+      if (!by && st.replaceOpponentDraw && x.me !== e.player) by = { iid: x.self, me: x.me }
+    })
+    if (!by) continue
+    const { iid, me } = by as { iid: string; me: P }
+    const hand = s.players[e.player].zones.hand
+    const card = hand[hand.length - 1]
+    if (!card) continue
+    moveCard(s, cards, card, 'library', { position: 'top' })
+    const x = new CtxImpl(s, cards, { num: s.cards[iid]?.num ?? '', ability: 'hattori', source: iid, controller: me }, [])
+    log(s, `${s.players[e.player].name} would draw a card — ${instanceName(s.cards[iid]!, cards)} makes a Treasure instead`)
+    x.treasure(me)
+    events.splice(i, 1)
+    i--
+  }
+}
+
 /** Process events and run queued abilities until something needs a player's answer. */
 function settle(s: GameState, cards: Cards): GameState {
   for (let guard = 0; guard < 500; guard++) {
@@ -331,6 +364,7 @@ function settle(s: GameState, cards: Cards): GameState {
     const events = s.events ?? []
     s.events = []
     replaceGraveyardMoves(s, events, cards)
+    replaceDraws(s, events, cards)
     for (const e of events) processEvent(s, e, cards)
     const queue = s.queue ?? []
     if (!queue.length) {

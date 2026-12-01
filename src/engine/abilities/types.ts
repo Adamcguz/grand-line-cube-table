@@ -75,7 +75,8 @@ export interface Ctx {
   damage(target: Target, n: number, source?: string, combat?: boolean): void
   destroy(iid: string): boolean
   sacrifice(iid: string): void
-  exile(iid: string, opts?: { until?: string; faceDown?: boolean }): void
+  /** `until`: it returns when that permanent leaves (to the battlefield, or to hand with `returnTo`). */
+  exile(iid: string, opts?: { until?: string; faceDown?: boolean; returnTo?: 'hand' }): void
   bounce(iid: string): void
   tap(iid: string): void
   untap(iid: string): void
@@ -97,7 +98,7 @@ export interface Ctx {
   /** A visible note on a card ("Playable by Claude — Big Mom"). */
   note(iid: string, text: string): void
   /** Run another ability of this card later ("at the beginning of the next end step"). */
-  delay(when: 'nextEndStep' | 'yourNextUpkeep', ability: string, data?: Record<string, unknown>): void
+  delay(when: 'nextEndStep' | 'yourNextUpkeep' | 'nextUpkeep' | 'yourNextMain1', ability: string, data?: Record<string, unknown>): void
   // ----- Milestone 6 -----
   /** This permanent becomes a copy of another card (until it leaves play). */
   becomeCopy(iid: string, of: string, except?: { types?: string[]; keywords?: string[] }): void
@@ -115,6 +116,12 @@ export interface Ctx {
   returnCard(iid: string, to: 'hand' | 'battlefield', opts?: { controller?: P; tapped?: boolean }): void
   /** Fight: each deals damage equal to its power to the other. */
   fight(a: string, b: string): void
+  /** Show cards to a player (they confirm); nothing is chosen. */
+  look(prompt: string, iids: string[], decider?: P): void
+  /** Shuffle the Power Nine into a player's library (Professor Clover). */
+  conjurePowerNine(p: P): void
+  /** `p` wins the game. */
+  win(p: P): void
   /** A per-turn flag for player-wide effects ("prevent all damage to you this turn"). */
   setTurnFlag(key: string, value?: number): void
 }
@@ -216,6 +223,8 @@ export interface StaticAbility {
   exileInsteadOfGraveyard?: (iid: string, x: ReadCtx) => boolean
   /** Ids of abilities (from some script's `grants`) the matched permanents have. */
   grantAbilities?: string[]
+  /** An opponent of this card's controller who would draw (except their first draw in their draw step) doesn't; this returns true to replace it (Hattori). */
+  replaceOpponentDraw?: boolean
   /** The matched permanents lose all abilities. */
   loseAbilities?: boolean
   /** Also applies to players: 'player:0' / 'player:1' are passed to `applies` for `prevent`. */

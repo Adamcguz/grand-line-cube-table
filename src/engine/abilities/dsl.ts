@@ -67,7 +67,7 @@ export const tapAbility = (id: string, label: string, cost: string, effect: Fx, 
   })
 /** A planeswalker loyalty ability (+N / −N / −X). */
 export const loyalty = (n: number | 'X', label: string, effect: Fx, id?: string): ActivatedAbility => ({
-  id: id ?? `loyalty${n === 'X' ? 'X' : n >= 0 ? `+${n}` : n}`,
+  id: id ?? `loyalty${n === 'X' ? 'X' : n > 0 ? `+${n}` : n}`,
   kind: 'activated',
   label,
   cost: n === 'X' ? '−X' : n > 0 ? `+${n}` : n === 0 ? '0' : `−${-n}`,
