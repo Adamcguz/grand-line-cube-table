@@ -18,9 +18,35 @@ function deck(file: string, owner: string): Deck {
 }
 
 const act = (m: Match, a: MatchAction) => matchReducer(m, a, index)
+/** A simple default answer to whatever a card asks (first option, keep everything on top…). */
+function defaultAnswer(ask: NonNullable<Match['game']['pending']>['ask']): unknown {
+  switch (ask.kind) {
+    case 'target':
+      return ask.optional ? null : ask.options[0]
+    case 'cards':
+      return ask.options.slice(0, ask.min)
+    case 'mode':
+      return 0
+    case 'yesNo':
+      return false
+    case 'number':
+      return ask.min
+    case 'divide':
+      return [ask.amount, ...ask.targets.slice(1).map(() => 0)]
+    case 'piles':
+      return ask.options.slice(0, 1)
+    case 'arrange':
+      return { top: ask.options, bottom: [], graveyard: [], hand: [] }
+  }
+}
+
 const go = (m: Match, a: MatchAction) => {
   let n = act(m, a)
-  if (n.stage === 'game' && n.game.screen === 'pass') n = act(n, { type: 'game/ready' })
+  for (let i = 0; i < 50; i++) {
+    if (n.stage === 'game' && n.game.screen === 'pass') n = act(n, { type: 'game/ready' })
+    else if (n.stage === 'game' && n.game.pending) n = act(n, { type: 'game/answer', value: defaultAnswer(n.game.pending.ask) })
+    else break
+  }
   return n
 }
 
