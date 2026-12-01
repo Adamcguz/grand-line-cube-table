@@ -93,5 +93,16 @@ export type GameAction =
   | { type: 'game/life'; player: P; delta: number }
   | { type: 'game/concede'; player: P }
   | { type: 'game/declareWinner'; player: P }
+  // card scripts (Milestone 5)
+  /** Use an activated ability or an alternative way to cast (Haki pitch, flashback…). */
+  | { type: 'game/activate'; iid: string; ability: string }
+  /** Cast a spell: to the stack, choosing its targets if it has any. */
+  | { type: 'game/cast'; iid: string }
+  /** Answer the question a card script is waiting on. */
+  | { type: 'game/answer'; value: unknown }
+  /** Skip the waiting ability (players are in charge). */
+  | { type: 'game/skipTrigger' }
+  | { type: 'game/combatDamage'; assignments: { source: string; target: string; amount: number; step: 1 | 2 }[] }
+  | { type: 'game/applyDeaths'; iids: string[] }
 
 export type Action = DraftAction | DeckAction | GameAction

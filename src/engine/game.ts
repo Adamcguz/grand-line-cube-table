@@ -59,6 +59,23 @@ export interface CardInstance {
   playableThisTurn: boolean
   note: string
   upkeepReminder: string
+  // ----- Card scripts (Milestone 5). All optional so older saves still load. -----
+  /** Damage marked this turn. */
+  damage?: number
+  /** Dealt damage by a deathtouch source this turn. */
+  deathtouched?: boolean
+  /** Until-end-of-turn changes: pumps, granted keywords, "becomes 6/6", added types. */
+  eot?: { power: number; toughness: number; keywords: string[]; setPT?: [number, number] | null; types?: string[] }
+  /** Permanent type additions ("It's a Zombie in addition to its other types"). */
+  extraTypes?: string[]
+  /** Exiled until this permanent leaves (Impel Down Jailer). */
+  exiledBy?: string
+  /** Where a spell was cast from (flashback, Kureha). */
+  castFrom?: Zone
+  /** Targets chosen when the spell was cast. */
+  targets?: string[]
+  /** Per-card script memory (chosen color, Impending, "first time each turn"…). */
+  memo?: Record<string, string | number | boolean>
 }
 
 export interface DeckList {
@@ -81,6 +98,59 @@ export type Stage = 'choosePlayDraw' | 'mulligan' | 'playing' | 'over'
 export type PrivateView =
   | { kind: 'topLook'; viewer: P; owner: P; iids: string[] }
   | { kind: 'hand'; viewer: P; owner: P; /** The viewer may act on one card (Morgans, Big News). */ act?: boolean }
+
+/** Something that happened, for triggered abilities. */
+export type GameEvent =
+  | { type: 'enters'; iid: string; from: Zone; controller: P }
+  | { type: 'leaves'; iid: string; to: Zone; lki: CardInstance; /** Cards that were attached to it. */ attached: string[] }
+  | { type: 'cast'; iid: string; from: Zone; controller: P }
+  | { type: 'attacks'; iid: string; controller: P; target: 'player' | string }
+  | { type: 'combatDamage'; iid: string; controller: P; target: 'player' | string; player?: P; amount: number }
+  | { type: 'phase'; phase: Phase; active: P }
+  | { type: 'draw'; player: P; firstInDrawStep: boolean }
+  | { type: 'lifeLoss'; player: P; amount: number }
+  | { type: 'lifeGain'; player: P; amount: number }
+
+/** A question a script is waiting on. */
+export type Ask =
+  | { kind: 'target'; prompt: string; decider: P; options: string[]; optional?: boolean }
+  | { kind: 'cards'; prompt: string; decider: P; options: string[]; min: number; max: number; reveal: string[] }
+  | { kind: 'mode'; prompt: string; decider: P; labels: string[] }
+  | { kind: 'yesNo'; prompt: string; decider: P }
+  | { kind: 'number'; prompt: string; decider: P; min: number; max: number }
+  | { kind: 'divide'; prompt: string; decider: P; amount: number; targets: string[] }
+  | { kind: 'piles'; prompt: string; decider: P; options: string[]; reveal: string[] }
+  | { kind: 'arrange'; prompt: string; decider: P; options: string[]; dests: ('top' | 'bottom' | 'graveyard' | 'hand')[]; reveal: string[] }
+
+/** A script run: an ability of a card, with the answers given so far. */
+export interface AbilityRun {
+  /** Card number of the script and the ability's id. */
+  num: string
+  ability: string
+  source: string
+  controller: P
+  event?: GameEvent
+  data?: Record<string, unknown>
+  /** "Cast with targets" run: store the answers as the spell's targets. */
+  castTargets?: boolean
+}
+
+export interface Pending extends AbilityRun {
+  answers: unknown[]
+  ask: Ask
+  /** The state when this run began; answers are replayed against it. */
+  base: GameState
+  /** Who held the computer before the decision moved it. */
+  returnTo: P
+  label: string
+}
+
+/** "At the beginning of the next end step…" */
+export interface Delayed {
+  when: 'nextEndStep' | 'yourNextUpkeep'
+  turnSet: number
+  run: AbilityRun
+}
 
 export interface Combat {
   attacks: { iid: string; target: 'player' | string }[]
@@ -119,6 +189,17 @@ export interface GameState {
   winner: P | null
   rngState: number
   log: { turn: number; text: string }[]
+  // ----- Card scripts (Milestone 5). Optional so older saves still load. -----
+  events?: GameEvent[]
+  /** Triggered abilities waiting to run, in order. */
+  queue?: AbilityRun[]
+  /** A script waiting for someone's answer. */
+  pending?: Pending | null
+  delayed?: Delayed[]
+  /** Per-turn memory ("a creature you controlled died this turn", once-per-turn abilities). */
+  turnFlags?: Record<string, number>
+  /** Recent auto-resolved triggers, for the trigger feed. */
+  feed?: string[]
 }
 
 export type CardIndex = Record<string, Card>
@@ -167,6 +248,8 @@ export function visibleTo(state: GameState, viewer: P, iid: string): boolean {
   const c = state.cards[iid]
   if (!c) return false
   if (PUBLIC_ZONES.includes(c.zone)) return !c.faceDown || viewer === c.owner || viewer === c.controller
+  const ask = state.pending?.ask
+  if (ask && 'reveal' in ask && ask.decider === viewer && state.screen === 'table' && ask.reveal.includes(iid)) return true
   if (c.zone === 'hand') {
     if (state.screen === 'pass') return false
     const pv = state.privateView
@@ -321,12 +404,15 @@ function moveCard(
   if (!c) return 'a card'
   const wasPublic = isPublic(c)
   const from = c.zone
+  const lki = from === 'battlefield' && to !== 'battlefield' ? structuredClone(c) : null
+  const attached: string[] = []
   removeFromZone(s, c)
 
   if (from === 'battlefield' && to !== 'battlefield') {
     // Leaving play: lose all table state, attachments drop off, control returns to the owner.
     for (const other of Object.values(s.cards)) {
       if (other.attachedTo === iid) {
+        attached.push(other.iid)
         other.attachedTo = null
         log(s, `${instanceName(other, cards)} fell off ${instanceName(c, cards)}`)
       }
@@ -336,6 +422,11 @@ function moveCard(
     c.attachedTo = null
     c.noUntap = false
     c.controller = c.owner
+    c.damage = 0
+    c.deathtouched = false
+    c.eot = undefined
+    c.extraTypes = undefined
+    c.memo = undefined
     s.combat.attacks = s.combat.attacks.filter((a) => a.iid !== iid && a.target !== iid)
     s.combat.blocks = s.combat.blocks.filter((b) => b.iid !== iid && b.blocking !== iid)
   }
@@ -345,6 +436,17 @@ function moveCard(
   if (to === 'battlefield') {
     if (opts.controller !== undefined) c.controller = opts.controller
     c.row = opts.row ?? (from === 'battlefield' ? c.row : defaultRow(c, cards))
+  }
+  // A permanent spell's targets stay with it on the battlefield (an Aura's enchanted card).
+  if (from === 'stack' && to === 'battlefield' && c.targets?.length) c.memo = { ...(c.memo ?? {}), targets: c.targets.join(',') }
+  if (to !== 'stack') c.targets = undefined
+  if (from === 'stack' && to !== 'stack' && to !== 'battlefield') c.castFrom = undefined
+  s.events ??= []
+  if (lki) s.events.push({ type: 'leaves', iid, to, lki, attached })
+  if (to === 'battlefield' && from !== 'battlefield') s.events.push({ type: 'enters', iid, from, controller: c.controller })
+  if (to === 'stack' && from !== 'stack') {
+    c.castFrom = from
+    s.events.push({ type: 'cast', iid, from, controller: c.controller })
   }
   const name = wasPublic || isPublic(c) ? instanceName(c, cards) : 'a card'
 
@@ -367,7 +469,7 @@ function moveCard(
   return name
 }
 
-function drawCards(s: Draft, cards: CardIndex, p: P, n: number): number {
+function drawCards(s: Draft, cards: CardIndex, p: P, n: number, firstInDrawStep = false): number {
   let drawn = 0
   for (let i = 0; i < n; i++) {
     const top = s.players[p].zones.library[0]
@@ -376,6 +478,7 @@ function drawCards(s: Draft, cards: CardIndex, p: P, n: number): number {
       break
     }
     moveCard(s, cards, top, 'hand')
+    ;(s.events ??= []).push({ type: 'draw', player: p, firstInDrawStep: firstInDrawStep && i === 0 })
     drawn++
   }
   return drawn
@@ -409,6 +512,7 @@ function untapStep(s: Draft, cards: CardIndex) {
 
 function enterPhase(s: Draft, cards: CardIndex, phase: Phase) {
   s.phase = phase
+  ;(s.events ??= []).push({ type: 'phase', phase, active: s.active })
   if (phase === 'untap') untapStep(s, cards)
   if (phase === 'upkeep') {
     for (const iid of s.players[s.active].zones.battlefield) {
@@ -418,7 +522,7 @@ function enterPhase(s: Draft, cards: CardIndex, phase: Phase) {
   }
   if (phase === 'draw') {
     if (s.turn === 1 && s.active === s.starter) log(s, `${pname(s, s.active)} skips the first draw (on the play)`)
-    else if (drawCards(s, cards, s.active, 1)) log(s, `${pname(s, s.active)} drew a card`)
+    else if (drawCards(s, cards, s.active, 1, true)) log(s, `${pname(s, s.active)} drew a card`)
   }
   if (phase !== 'combat' && phase !== 'main2' && phase !== 'end') s.combat = { attacks: [], blocks: [] }
 }
@@ -441,7 +545,14 @@ function startTurn(s: Draft, cards: CardIndex, p: P) {
 }
 
 function endTurn(s: Draft, cards: CardIndex) {
-  for (const c of Object.values(s.cards)) c.playableThisTurn = false
+  // Cleanup: damage wears off and "until end of turn" effects end.
+  for (const c of Object.values(s.cards)) {
+    c.playableThisTurn = false
+    if (c.damage) c.damage = 0
+    if (c.deathtouched) c.deathtouched = false
+    if (c.eot) c.eot = undefined
+  }
+  s.turnFlags = {}
   if (s.controlNextTurn?.active) s.controlNextTurn = null
   s.response = null
   const next = s.extraTurns.length ? (s.extraTurns.shift() as P) : s.solo ? 0 : other(s.active)
@@ -485,6 +596,7 @@ export function gameReducer(state: GameState, action: GameAction, cards: CardInd
   }
   if (state.screen === 'pass') return state
   const s = clone(state)
+  s.events = []
   const me = s.holder
   const name = (iid: string) => {
     const c = s.cards[iid]
@@ -947,6 +1059,7 @@ export function gameReducer(state: GameState, action: GameAction, cards: CardInd
       if (!action.noTap) c.tapped = true
       const tgt = action.target === 'player' ? pname(s, other(c.controller)) : name(action.target)
       log(s, `${instanceName(c, cards)} attacks ${tgt}`)
+      ;(s.events ??= []).push({ type: 'attacks', iid: c.iid, controller: c.controller, target: action.target })
       return s
     }
     case 'game/block': {
@@ -969,6 +1082,7 @@ export function gameReducer(state: GameState, action: GameAction, cards: CardInd
       const pl = s.players[action.player]
       pl.life += action.delta
       log(s, `${pl.name}: ${action.delta > 0 ? '+' : ''}${action.delta} life (now ${pl.life})`)
+      if (action.delta) (s.events ??= []).push({ type: action.delta < 0 ? 'lifeLoss' : 'lifeGain', player: action.player, amount: Math.abs(action.delta) })
       return s
     }
     case 'game/concede': {
@@ -1022,4 +1136,22 @@ export function checkIntegrity(state: GameState): string[] {
   })
   for (const iid of Object.keys(state.cards)) if (!seen.has(iid)) errors.push(`${iid} is in no zone`)
   return errors
+}
+
+/**
+ * Internal helpers for the card-script engine (src/engine/abilities). They mutate a draft state
+ * that the caller has already cloned. Not for components.
+ */
+export const internals = {
+  clone,
+  log,
+  pname,
+  setHolder,
+  moveCard,
+  drawCards,
+  shuffleLibrary,
+  makeInstance,
+  enterPhase,
+  closePrivate,
+  removeFromZone,
 }

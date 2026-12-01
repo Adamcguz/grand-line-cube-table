@@ -3,7 +3,8 @@
 
 import type { DeckAction, GameAction } from './actions'
 import { type Deck, deckReducer, sideboard } from './deck'
-import { type CardIndex, type DeckList, type GameState, type P, createGame, gameReducer, other } from './game'
+import { type CardIndex, type DeckList, type GameState, type P, createGame, other } from './game'
+import { playReducer } from './abilities/engine'
 import { createRng } from './rng'
 
 export type MatchAction =
@@ -147,7 +148,7 @@ export function matchReducer(m: Match, action: MatchAction, cards: CardIndex): M
     }
   }
   if (m.stage !== 'game') return m
-  const game = gameReducer(m.game, action, cards)
+  const game = playReducer(m.game, action, cards)
   if (game === m.game) return m
   let next: Match = { ...m, game }
   if (game.stage === 'over' && m.game.stage !== 'over') {

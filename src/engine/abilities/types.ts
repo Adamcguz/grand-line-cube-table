@@ -1,0 +1,205 @@
+// Card scripts: what each card's abilities do. Scripts are plain TypeScript that read and change
+// the game through the `Ctx` API. They must be deterministic: a script may be run again from the
+// start with the same answers (that's how a pause for a player's choice works), so it must not
+// keep state outside the context.
+
+import type { Card } from '../cards'
+import type { CardInstance, GameEvent, GameState, P, Phase, TokenSpec, Zone } from '../game'
+
+export type Target = string // a card iid, or 'player:0' / 'player:1'
+
+export interface Derived {
+  power: number
+  toughness: number
+  keywords: string[]
+  /** The full type line, with added types (Zombie, artifact creature…). */
+  types: string
+  isCreature: boolean
+}
+
+/** The context a script works through. All changes go through here so they are logged and evented. */
+export interface Ctx {
+  readonly state: GameState
+  readonly cards: Record<string, Card>
+  /** The card whose ability this is. */
+  readonly self: string
+  /** The ability's controller. */
+  readonly me: P
+  readonly opp: P
+  /** The event that triggered this ability, if any. */
+  readonly event?: GameEvent
+  /** Targets chosen when the spell was cast. */
+  readonly targets: string[]
+  readonly data: Record<string, unknown>
+
+  // ----- reading the table -----
+  inst(iid: string): CardInstance | undefined
+  card(iid: string): Card | undefined
+  name(iid: string): string
+  derived(iid: string): Derived
+  is(iid: string, word: string): boolean
+  zone(p: P, zone: Zone): string[]
+  battlefield(p?: P): string[]
+  creatures(p?: P): string[]
+  life(p: P): number
+  isPlayer(t: Target): boolean
+  playerOf(t: Target): P
+  attachedTo(iid: string): string | null
+  equippedBy(iid: string): string[]
+  turnFlag(key: string): number
+  phase(): Phase
+  activePlayer(): P
+
+  // ----- choices (each may pause the script until the player answers) -----
+  target(prompt: string, options: Target[], opts?: { decider?: P; optional?: boolean }): Target | null
+  choose(prompt: string, options: string[], opts?: { min?: number; max?: number; decider?: P; reveal?: string[] }): string[]
+  mode(prompt: string, labels: string[], decider?: P): number
+  may(prompt: string, decider?: P): boolean
+  number(prompt: string, min: number, max: number, decider?: P): number
+  divide(prompt: string, amount: number, targets: Target[], decider?: P): number[]
+  piles(prompt: string, iids: string[], decider: P): [string[], string[]]
+  arrange(prompt: string, iids: string[], dests: ('top' | 'bottom' | 'graveyard' | 'hand')[], decider?: P): { top: string[]; bottom: string[]; graveyard: string[]; hand: string[] }
+
+  // ----- doing things -----
+  log(text: string): void
+  move(iid: string, to: Zone, opts?: { position?: 'top' | 'bottom' | number; faceDown?: boolean; controller?: P; tapped?: boolean }): void
+  draw(p: P, n: number): void
+  mill(p: P, n: number): string[]
+  shuffle(p: P): void
+  scry(p: P, n: number): void
+  surveil(p: P, n: number): void
+  search(p: P, prompt: string, filter: (iid: string) => boolean, opts: { to: 'hand' | 'battlefield' | 'graveyard' | 'top'; tapped?: boolean; reveal?: boolean; shuffle?: boolean }): string | null
+  gainLife(p: P, n: number): void
+  loseLife(p: P, n: number): void
+  damage(target: Target, n: number, source?: string): void
+  destroy(iid: string): boolean
+  sacrifice(iid: string): void
+  exile(iid: string, opts?: { until?: string; faceDown?: boolean }): void
+  bounce(iid: string): void
+  tap(iid: string): void
+  untap(iid: string): void
+  noUntap(iid: string): void
+  counters(iid: string, kind: string, n: number): void
+  pump(iid: string, power: number, toughness: number, keywords?: string[]): void
+  setPT(iid: string, power: number, toughness: number): void
+  addTypes(iid: string, types: string[], untilEndOfTurn?: boolean): void
+  gainControl(iid: string, p: P): void
+  attach(iid: string, to: string): void
+  token(p: P, spec: TokenSpec, n?: number, opts?: { tapped?: boolean }): string[]
+  treasure(p: P, n?: number): string[]
+  food(p: P, n?: number): string[]
+  discard(p: P, n: number): string[]
+  counterSpell(iid: string): void
+  extraTurn(p: P): void
+  bumpTurnFlag(key: string): number
+  memo(iid: string, key: string, value?: string | number | boolean): string | number | boolean | undefined
+  /** A visible note on a card ("Playable by Claude — Big Mom"). */
+  note(iid: string, text: string): void
+  /** Run another ability of this card later ("at the beginning of the next end step"). */
+  delay(when: 'nextEndStep' | 'yourNextUpkeep', ability: string, data?: Record<string, unknown>): void
+}
+
+/** Read-only context for trigger conditions and statics. */
+export type ReadCtx = Pick<
+  Ctx,
+  | 'state'
+  | 'cards'
+  | 'self'
+  | 'me'
+  | 'opp'
+  | 'inst'
+  | 'card'
+  | 'name'
+  | 'derived'
+  | 'is'
+  | 'zone'
+  | 'battlefield'
+  | 'creatures'
+  | 'life'
+  | 'attachedTo'
+  | 'equippedBy'
+  | 'turnFlag'
+  | 'phase'
+  | 'activePlayer'
+>
+
+interface AbilityBase {
+  id: string
+  /** Shown on the button and in the log. */
+  label: string
+}
+
+export interface SpellAbility extends AbilityBase {
+  kind: 'spell'
+  /** Choose targets when the spell is cast (stored on the stack). */
+  targets?: (x: Ctx) => void
+  effect: (x: Ctx) => void
+}
+
+export interface ActivatedAbility extends AbilityBase {
+  kind: 'activated'
+  /** Shown on the button, e.g. "{T}, Pay 1 life, Sacrifice this". Mana is on the honor system. */
+  cost: string
+  /** Zone the card must be in (default battlefield). */
+  zone?: Zone
+  oncePerTurn?: boolean
+  /** Non-mana costs, paid by the button before the effect. */
+  pay?: (x: Ctx) => void
+  effect: (x: Ctx) => void
+}
+
+export interface TriggeredAbility extends AbilityBase {
+  kind: 'triggered'
+  /** Does this event trigger it? `x.self` is this card. */
+  on: (e: GameEvent, x: ReadCtx) => boolean
+  /** Zones the card works from (default battlefield). A card's own "leaves" triggers always work. */
+  zones?: Zone[]
+  /** "You may…": asks first. */
+  optional?: boolean
+  effect: (x: Ctx) => void
+}
+
+/** Runs only when scheduled by `x.delay`. */
+export interface DelayedAbility extends AbilityBase {
+  kind: 'delayed'
+  effect: (x: Ctx) => void
+}
+
+/** Another way to cast the card (alternative cost, flashback, impending…). */
+export interface CastOption extends AbilityBase {
+  kind: 'castOption'
+  cost: string
+  zones: Zone[]
+  pay?: (x: Ctx) => void
+  /** After it's on the stack (e.g. remember it was cast this way). */
+  after?: (x: Ctx) => void
+}
+
+export type Ability = SpellAbility | ActivatedAbility | TriggeredAbility | DelayedAbility | CastOption
+
+/** An ongoing effect from this card (while it's on the battlefield unless `zones` says otherwise). */
+export interface StaticAbility {
+  /** Which permanents it affects. `x.self` is the source. */
+  applies: (iid: string, x: ReadCtx) => boolean
+  power?: number | ((iid: string, x: ReadCtx) => number)
+  toughness?: number | ((iid: string, x: ReadCtx) => number)
+  keywords?: string[]
+  removeKeywords?: string[]
+  types?: string[]
+  /** Not a creature (Impending). */
+  notCreature?: boolean
+}
+
+export interface Script {
+  num: string
+  /** The card's rules text when this script was written. A test flags scripts whose card text changed. */
+  text: string
+  /** Keywords printed on the card (otherwise read from the text). */
+  keywords?: string[]
+  abilities?: Ability[]
+  statics?: StaticAbility[]
+  /** Rules shown on the card but not enforced ("can't block", "can't be blocked by…"). */
+  reminders?: string[]
+  /** Anything the script leaves to the players. */
+  manual?: string
+}

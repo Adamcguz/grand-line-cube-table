@@ -1,0 +1,107 @@
+// Current power, toughness, keywords and types of a permanent, after counters, equipment,
+// "until end of turn" effects and ongoing (static) abilities. Pure.
+
+import type { Card } from '../cards'
+import { type CardInstance, type GameState, type P, instanceType } from '../game'
+import { scriptFor } from './registry'
+import type { Derived, ReadCtx } from './types'
+
+export const KEYWORDS = [
+  'flying',
+  'flash',
+  'haste',
+  'vigilance',
+  'trample',
+  'lifelink',
+  'deathtouch',
+  'reach',
+  'first strike',
+  'double strike',
+  'menace',
+  'defender',
+  'hexproof',
+  'indestructible',
+  'haki',
+  'intangible',
+  'ward',
+]
+
+/** Keywords in the card's opening sentences ("Flash, ward {2}." → flash, ward). */
+export function printedKeywords(text: string): string[] {
+  const out: string[] = []
+  for (const sentence of text.split(/(?<=\.)\s+/)) {
+    const parts = sentence
+      .replace(/\.$/, '')
+      .split(/,\s*|\s+and\s+/)
+      .map((p) => p.trim().toLowerCase().replace(/^ward\b.*/, 'ward'))
+      .filter(Boolean)
+    if (parts.length && parts.every((k) => KEYWORDS.includes(k))) out.push(...parts)
+    else break
+  }
+  return out
+}
+
+export function parsePT(pt: string | undefined): [number, number] {
+  const m = /^\s*(-?\d+)[^/]*\/\s*(-?\d+)/.exec(pt ?? '')
+  return m ? [Number(m[1]), Number(m[2])] : [0, 0]
+}
+
+/** Type line plus permanent and until-end-of-turn type additions (no statics: avoids loops). */
+export function baseTypes(c: CardInstance, cards: Record<string, Card>): string {
+  return [instanceType(c, cards), ...(c.extraTypes ?? []), ...(c.eot?.types ?? [])].join(' ')
+}
+
+export function hasWord(types: string, word: string): boolean {
+  return new RegExp(`(^|[^\\w-])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\w-])`).test(types)
+}
+
+let depth = 0
+
+export function derivedStats(state: GameState, iid: string, cards: Record<string, Card>, makeRead: (self: string, me: P) => ReadCtx): Derived {
+  const c = state.cards[iid]
+  if (!c) return { power: 0, toughness: 0, keywords: [], types: '', isCreature: false }
+  const card = c.num ? cards[c.num] : undefined
+  const script = scriptFor(c)
+  const text = c.spec?.text ?? card?.text ?? ''
+  let [power, toughness] = parsePT(c.spec?.pt ?? card?.pt)
+  if (c.eot?.setPT) [power, toughness] = c.eot.setPT
+  let types = baseTypes(c, cards)
+  const keywords = new Set<string>(script?.keywords ?? printedKeywords(text))
+  let notCreature = false
+
+  if (c.zone === 'battlefield' && depth < 3) {
+    depth++
+    try {
+      for (const pl of [0, 1] as P[]) {
+        for (const src of state.players[pl].zones.battlefield) {
+          const sc = state.cards[src]
+          const ss = sc ? scriptFor(sc) : undefined
+          if (!sc || !ss?.statics) continue
+          const x = makeRead(src, sc.controller)
+          for (const st of ss.statics) {
+            if (!st.applies(iid, x)) continue
+            if (st.power !== undefined) power += typeof st.power === 'function' ? st.power(iid, x) : st.power
+            if (st.toughness !== undefined) toughness += typeof st.toughness === 'function' ? st.toughness(iid, x) : st.toughness
+            for (const k of st.keywords ?? []) keywords.add(k)
+            for (const k of st.removeKeywords ?? []) keywords.delete(k)
+            if (st.types?.length) types = `${types} ${st.types.join(' ')}`
+            if (st.notCreature) notCreature = true
+          }
+        }
+      }
+    } finally {
+      depth--
+    }
+  }
+  power += (c.counters['+1/+1'] ?? 0) - (c.counters['-1/-1'] ?? 0)
+  toughness += (c.counters['+1/+1'] ?? 0) - (c.counters['-1/-1'] ?? 0)
+  if (c.eot) {
+    power += c.eot.power
+    toughness += c.eot.toughness
+    for (const k of c.eot.keywords) {
+      if (k.startsWith('-')) keywords.delete(k.slice(1))
+      else keywords.add(k)
+    }
+  }
+  return { power, toughness, keywords: [...keywords], types, isCreature: !notCreature && hasWord(types, 'Creature') }
+}
