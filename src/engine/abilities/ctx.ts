@@ -16,7 +16,8 @@ import {
   internals,
   other,
 } from '../game'
-import { baseTypes, derivedStats, hasWord } from './derived'
+import { baseTypes, derivedStats, eachStatic, hasWord } from './derived'
+import { SCRIPTS } from './registry'
 import { FOOD, TREASURE } from './dsl'
 import type { Ctx, Derived, ReadCtx, Target } from './types'
 
@@ -66,6 +67,34 @@ export function makeRead(state: GameState, cards: Record<string, Card>, self: st
     activePlayer: () => state.active,
   }
   return read
+}
+
+/**
+ * Why damage from `source` to `target` is prevented, or null. Intangible (unless the source has
+ * Haki), "prevent all (combat) damage" effects and prevention statics; "can't be prevented" wins.
+ */
+export function preventedBy(state: GameState, cards: Record<string, Card>, source: string, target: string, combat: boolean): string | null {
+  const read = makeRead(state, cards, source, state.cards[source]?.controller ?? 0)
+  const src = state.cards[source] ? read.derived(source) : undefined
+  if (src?.keywords.includes("damage can't be prevented")) return null
+  const haki = !!src?.keywords.includes('haki') || read.is(source, 'Haki')
+  if (state.turnFlags?.[`prevent:${target}`]) return 'damage prevented this turn'
+  if (!target.startsWith('player:')) {
+    const c = state.cards[target]
+    if (!c) return null
+    const d = read.derived(target)
+    if (d.keywords.includes('intangible') && !haki) return 'Intangible'
+    if (d.keywords.includes('prevent all damage')) return 'damage prevented'
+    if (combat && d.keywords.includes('prevent combat damage')) return 'combat damage prevented'
+    if (state.turnFlags?.[`prevent:player:${c.controller}:permanents`] && !state.turnFlags?.[`prevent:except:${c.iid}`]) return 'damage prevented this turn'
+  }
+  let why: string | null = null
+  eachStatic(state, (self, me) => makeRead(state, cards, self, me), (st, x) => {
+    if (why || !st.prevent) return
+    if (target.startsWith('player:') && !st.players) return
+    if (st.applies(target, x) && st.prevent(source, combat, x)) why = `prevented (${x.name(x.self)})`
+  })
+  return why
 }
 
 export class CtxImpl implements Ctx {
@@ -121,6 +150,12 @@ export class CtxImpl implements Ctx {
   }
 
   target(prompt: string, options: Target[], opts: { decider?: P; optional?: boolean } = {}): Target | null {
+    // Hexproof: the other player's hexproof permanents can't be chosen.
+    const decider = opts.decider ?? this.me
+    options = options.filter((o) => {
+      const c = this.state.cards[o]
+      return !c || c.zone !== 'battlefield' || c.controller === decider || !this.derived(o).keywords.includes('hexproof')
+    })
     if (!options.length) {
       this.log(`${prompt}: no legal target`)
       return null
@@ -128,7 +163,11 @@ export class CtxImpl implements Ctx {
     // One legal target and no choice to skip: no need to ask.
     const t = options.length === 1 && !opts.optional ? options[0]! : this.answer<Target | null>({ kind: 'target', prompt, decider: opts.decider ?? this.me, options, optional: opts.optional })
     if (t !== null && !options.includes(t)) return null
-    if (t !== null) this.picked.push(t)
+    if (t !== null) {
+      this.picked.push(t)
+      const c = this.state.cards[t]
+      if (c && c.zone === 'battlefield') (this.state.events ??= []).push({ type: 'targeted', iid: t, by: this.self, controller: this.me })
+    }
     return t
   }
 
@@ -267,20 +306,21 @@ export class CtxImpl implements Ctx {
     this.log(`${this.pn(p)} lost ${n} life (now ${this.state.players[p].life})`)
   }
 
-  damage(target: Target, n: number, source = this.self) {
+  damage(target: Target, n: number, source = this.self, combat = false) {
     if (n <= 0) return
-    const src = source ? this.derived(source) : undefined
-    const haki = !!src?.keywords.includes('haki') || this.is(source, 'Haki')
+    const src = source && this.state.cards[source] ? this.derived(source) : undefined
+    const why = preventedBy(this.state, this.cards, source, target, combat)
+    const tname = this.isPlayer(target) ? this.pn(this.playerOf(target)) : this.name(target)
+    if (why) {
+      this.log(why === 'Intangible' ? `${tname} is Intangible: ${n} damage from ${this.name(source)} prevented` : `${n} damage from ${this.name(source)} to ${tname}: ${why}`)
+      return
+    }
     if (this.isPlayer(target)) {
       this.loseLife(this.playerOf(target), n)
     } else {
       const c = this.state.cards[target]
       if (!c || c.zone !== 'battlefield') return
       const d = this.derived(target)
-      if (d.keywords.includes('intangible') && !haki) {
-        this.log(`${this.name(target)} is Intangible: ${n} damage from ${this.name(source)} prevented`)
-        return
-      }
       if (/Planeswalker/.test(d.types) && !d.isCreature) {
         c.counters.loyalty = Math.max(0, (c.counters.loyalty ?? 0) - n)
       } else {
@@ -466,6 +506,87 @@ export class CtxImpl implements Ctx {
     const src = this.state.cards[this.self]
     const num = src?.num ?? (src?.spec ? `token:${src.spec.name}` : '')
     ;(this.state.delayed ??= []).push({ when, turnSet: this.state.turn, run: { num, ability, source: this.self, controller: this.me, data } })
+  }
+
+  // ----- Milestone 6 -----
+  becomeCopy(iid: string, of: string, except: { types?: string[]; keywords?: string[] } = {}) {
+    const c = this.state.cards[iid]
+    const src = this.state.cards[of]
+    if (!c || !src) return
+    const before = this.name(iid)
+    c.copyOf ??= { num: c.num, spec: c.spec, basic: c.basic }
+    c.num = src.num
+    c.spec = src.spec
+    c.basic = src.basic
+    if (except.types?.length) c.extraTypes = [...(c.extraTypes ?? []), ...except.types]
+    if (except.keywords?.length) c.extraKeywords = [...(c.extraKeywords ?? []), ...except.keywords]
+    this.log(`${before} became a copy of ${this.name(of)}`)
+  }
+
+  tokenCopy(p: P, of: string, opts: { types?: string[]; keywords?: string[]; tapped?: boolean } = {}): string {
+    const src = this.state.cards[of]
+    const t = makeInstance(this.state, { owner: p, zone: 'battlefield', num: src?.num, spec: src?.spec, basic: src?.basic, isToken: true, tapped: !!opts.tapped }, this.cards)
+    if (opts.types?.length) t.extraTypes = [...opts.types]
+    if (opts.keywords?.length) t.extraKeywords = [...opts.keywords]
+    this.state.cards[t.iid] = t
+    this.state.players[p].zones.battlefield.push(t.iid)
+    ;(this.state.events ??= []).push({ type: 'enters', iid: t.iid, from: 'exile', controller: p })
+    this.log(`${this.pn(p)} created a token copy of ${src ? instanceName(src, this.cards) : 'a card'}`)
+    return t.iid
+  }
+
+  copySpell(iid: string, p: P = this.me): string | null {
+    const src = this.state.cards[iid]
+    if (!src || src.zone !== 'stack') return null
+    const t = makeInstance(this.state, { owner: p, zone: 'stack', num: src.num, spec: src.spec, isToken: true }, this.cards)
+    t.targets = src.targets ? [...src.targets] : undefined
+    t.memo = src.memo ? { ...src.memo, copy: true } : { copy: true }
+    this.state.cards[t.iid] = t
+    this.state.players[p].zones.stack.push(t.iid)
+    this.log(`${this.pn(p)} copied ${this.name(iid)}`)
+    return t.iid
+  }
+
+  emblem(p: P) {
+    const src = this.state.cards[this.self]
+    const num = src?.num
+    const em = num ? SCRIPTS.get(num)?.emblem : undefined
+    if (!num || !em) return
+    const id = `${num}-${(this.state.emblems ?? []).length + 1}`
+    this.state.emblems = [...(this.state.emblems ?? []), { id, owner: p, num, text: em.text }]
+    this.log(`${this.pn(p)} got an emblem: ${em.text}`)
+  }
+
+  grant(iid: string, keywords: string[]) {
+    const c = this.state.cards[iid]
+    if (!c || c.zone !== 'battlefield') return
+    c.extraKeywords = [...(c.extraKeywords ?? []), ...keywords]
+    this.log(`${this.name(iid)} gains ${keywords.join(', ')}`)
+  }
+
+  reveal(iids: string[], who = this.pn(this.me)) {
+    if (iids.length) this.log(`${who} revealed ${iids.map((i) => this.name(i)).join(', ')}`)
+  }
+
+  returnCard(iid: string, to: 'hand' | 'battlefield', opts: { controller?: P; tapped?: boolean } = {}) {
+    const c = this.state.cards[iid]
+    if (!c) return
+    const n = this.name(iid)
+    const from = c.zone
+    this.move(iid, to, opts)
+    this.log(`${n} returned from the ${from} to ${to === 'hand' ? `${this.pn(c.owner)}'s hand` : 'the battlefield'}`)
+  }
+
+  fight(a: string, b: string) {
+    const pa = this.derived(a).power
+    const pb = this.derived(b).power
+    this.log(`${this.name(a)} fights ${this.name(b)}`)
+    this.damage(b, pa, a)
+    this.damage(a, pb, b)
+  }
+
+  setTurnFlag(key: string, value = 1) {
+    ;(this.state.turnFlags ??= {})[key] = value
   }
 }
 

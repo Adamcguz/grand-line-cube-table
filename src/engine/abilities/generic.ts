@@ -122,6 +122,71 @@ export function genericAbilities(text: string, tokenName?: string): Ability[] {
     out.push({ id: 'entersTapped', kind: 'triggered', label: 'Enters tapped', on: entersSelf, effect: (x) => x.tap(x.self) })
   }
 
+  // Planeswalkers: "Loyalty N." — enters with N loyalty counters.
+  const loyalty = /^Loyalty (\d+)\./.exec(text)
+  if (loyalty) {
+    const n = Number(loyalty[1])
+    out.push({
+      id: 'replaceLoyalty',
+      kind: 'triggered',
+      label: `Enters with ${n} loyalty`,
+      on: entersSelf,
+      effect: (x) => {
+        x.counters(x.self, 'loyalty', n)
+        x.memo(x.self, 'loyaltySet', true)
+      },
+    })
+  }
+
+  const cycling = /\bCycling (\{[^.]*?\})(?=[.\s])/.exec(text)
+  if (cycling) {
+    out.push({
+      id: 'cycling',
+      kind: 'activated',
+      label: 'Cycling: discard this, draw a card',
+      cost: cycling[1]!,
+      zone: 'hand',
+      pay: (x) => {
+        x.move(x.self, 'graveyard')
+        x.log(`${x.state.players[x.me].name} cycled ${x.name(x.self)}`)
+      },
+      effect: (x) => x.draw(x.me, 1),
+    })
+  }
+
+  const kicker = /\bKicker (\{[^.]*?\})(?=[.\s])/.exec(text)
+  if (kicker) {
+    out.push({
+      id: 'kicker',
+      kind: 'castOption',
+      label: 'Cast with kicker',
+      cost: `Its mana cost plus ${kicker[1]!}`,
+      zones: ['hand'],
+      after: (x) => {
+        x.memo(x.self, 'kicked', true)
+      },
+    })
+  }
+
+  // Mana abilities: on the honor system, the button taps the card and logs the mana.
+  for (const m of text.matchAll(/(?:^|[.(]\s*)\{T\}(, Pay (\d+) life)?: (Add [^.)]+)[.)]/g)) {
+    const life = m[2] ? Number(m[2]) : 0
+    const what = m[3]!
+    const id = `mana${out.filter((o) => o.id.startsWith('mana')).length || ''}`
+    out.push({
+      id,
+      kind: 'activated',
+      label: `Tap: ${what.replace(/^Add/, 'add')}`,
+      cost: life ? `{T}, Pay ${life} life` : '{T}',
+      pay: (x) => {
+        if (x.inst(x.self)?.tapped) throw new Error('already tapped')
+        x.tap(x.self)
+        if (life) x.loseLife(x.me, life)
+      },
+      effect: (x) => x.log(`${x.state.players[x.me].name} tapped ${x.name(x.self)}: ${what.replace(/^Add/, 'added')}`),
+    })
+  }
+
   const surveil = /When this enters, surveil (\d+)\./.exec(text)
   if (surveil) {
     const n = Number(surveil[1])

@@ -76,6 +76,20 @@ export interface CardInstance {
   targets?: string[]
   /** Per-card script memory (chosen color, Impending, "first time each turn"…). */
   memo?: Record<string, string | number | boolean>
+  // ----- Milestone 6 -----
+  /** This permanent is a copy of another card; what it was before (restored when it leaves play). */
+  copyOf?: { num?: string; spec?: TokenSpec; basic?: ColorLetter }
+  /** Keywords gained for as long as it stays on the battlefield ("except it has haste"). */
+  extraKeywords?: string[]
+}
+
+/** An emblem: a player's lasting effect from a planeswalker (its script's `emblem`). */
+export interface Emblem {
+  id: string
+  owner: P
+  /** The planeswalker card whose script defines the emblem. */
+  num: string
+  text: string
 }
 
 export interface DeckList {
@@ -110,6 +124,11 @@ export type GameEvent =
   | { type: 'draw'; player: P; firstInDrawStep: boolean }
   | { type: 'lifeLoss'; player: P; amount: number }
   | { type: 'lifeGain'; player: P; amount: number }
+  /** A card is about to be put into a graveyard from anywhere (replacement effects can redirect it). */
+  | { type: 'toGraveyard'; iid: string; from: Zone }
+  | { type: 'blocks'; iid: string; blocking: string; controller: P }
+  /** A permanent became the target of a scripted spell or ability. */
+  | { type: 'targeted'; iid: string; by: string; controller: P }
 
 /** A question a script is waiting on. */
 export type Ask =
@@ -200,6 +219,8 @@ export interface GameState {
   turnFlags?: Record<string, number>
   /** Recent auto-resolved triggers, for the trigger feed. */
   feed?: string[]
+  // ----- Milestone 6 -----
+  emblems?: Emblem[]
 }
 
 export type CardIndex = Record<string, Card>
@@ -426,7 +447,15 @@ function moveCard(
     c.deathtouched = false
     c.eot = undefined
     c.extraTypes = undefined
+    c.extraKeywords = undefined
     c.memo = undefined
+    // A copy stops being a copy when it leaves play.
+    if (c.copyOf) {
+      c.num = c.copyOf.num
+      c.spec = c.copyOf.spec
+      c.basic = c.copyOf.basic
+      c.copyOf = undefined
+    }
     s.combat.attacks = s.combat.attacks.filter((a) => a.iid !== iid && a.target !== iid)
     s.combat.blocks = s.combat.blocks.filter((b) => b.iid !== iid && b.blocking !== iid)
   }
@@ -444,6 +473,7 @@ function moveCard(
   s.events ??= []
   if (lki) s.events.push({ type: 'leaves', iid, to, lki, attached })
   if (to === 'battlefield' && from !== 'battlefield') s.events.push({ type: 'enters', iid, from, controller: c.controller })
+  if (to === 'graveyard' && from !== 'graveyard') s.events.push({ type: 'toGraveyard', iid, from })
   if (to === 'stack' && from !== 'stack') {
     c.castFrom = from
     s.events.push({ type: 'cast', iid, from, controller: c.controller })
@@ -1069,6 +1099,7 @@ export function gameReducer(state: GameState, action: GameAction, cards: CardInd
       s.combat.blocks = s.combat.blocks.filter((b) => b.iid !== c.iid)
       s.combat.blocks.push({ iid: c.iid, blocking: a.iid })
       log(s, `${instanceName(c, cards)} blocks ${instanceName(a, cards)}`)
+      ;(s.events ??= []).push({ type: 'blocks', iid: c.iid, blocking: a.iid, controller: c.controller })
       return s
     }
     case 'game/clearCombat': {

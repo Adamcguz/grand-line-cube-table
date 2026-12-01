@@ -71,7 +71,8 @@ export interface Ctx {
   search(p: P, prompt: string, filter: (iid: string) => boolean, opts: { to: 'hand' | 'battlefield' | 'graveyard' | 'top'; tapped?: boolean; reveal?: boolean; shuffle?: boolean }): string | null
   gainLife(p: P, n: number): void
   loseLife(p: P, n: number): void
-  damage(target: Target, n: number, source?: string): void
+  /** `combat`: combat damage (some prevention only stops combat damage). */
+  damage(target: Target, n: number, source?: string, combat?: boolean): void
   destroy(iid: string): boolean
   sacrifice(iid: string): void
   exile(iid: string, opts?: { until?: string; faceDown?: boolean }): void
@@ -97,6 +98,25 @@ export interface Ctx {
   note(iid: string, text: string): void
   /** Run another ability of this card later ("at the beginning of the next end step"). */
   delay(when: 'nextEndStep' | 'yourNextUpkeep', ability: string, data?: Record<string, unknown>): void
+  // ----- Milestone 6 -----
+  /** This permanent becomes a copy of another card (until it leaves play). */
+  becomeCopy(iid: string, of: string, except?: { types?: string[]; keywords?: string[] }): void
+  /** Create a token that's a copy of a card. */
+  tokenCopy(p: P, of: string, opts?: { types?: string[]; keywords?: string[]; tapped?: boolean }): string
+  /** Copy a spell on the stack (the copy resolves like the spell, then disappears). */
+  copySpell(iid: string, p?: P): string | null
+  /** `p` gets this planeswalker's emblem (its script's `emblem`). */
+  emblem(p: P): void
+  /** Permanent keyword grant, for as long as it stays on the battlefield. */
+  grant(iid: string, keywords: string[]): void
+  /** Reveal cards to both players (logged by name). */
+  reveal(iids: string[], who?: string): void
+  /** Put a card from a graveyard (or exile) onto the battlefield or into a hand. */
+  returnCard(iid: string, to: 'hand' | 'battlefield', opts?: { controller?: P; tapped?: boolean }): void
+  /** Fight: each deals damage equal to its power to the other. */
+  fight(a: string, b: string): void
+  /** A per-turn flag for player-wide effects ("prevent all damage to you this turn"). */
+  setTurnFlag(key: string, value?: number): void
 }
 
 /** Read-only context for trigger conditions and statics. */
@@ -138,6 +158,8 @@ export interface SpellAbility extends AbilityBase {
 
 export interface ActivatedAbility extends AbilityBase {
   kind: 'activated'
+  /** A loyalty ability: +N / −N loyalty (paid by the button). One loyalty ability per planeswalker per turn. */
+  loyalty?: number | 'X'
   /** Shown on the button, e.g. "{T}, Pay 1 life, Sacrifice this". Mana is on the honor system. */
   cost: string
   /** Zone the card must be in (default battlefield). */
@@ -188,6 +210,12 @@ export interface StaticAbility {
   types?: string[]
   /** Not a creature (Impending). */
   notCreature?: boolean
+  /** Damage to the matched permanent (or player, as 'player:N') from `source` is prevented. */
+  prevent?: (source: string, combat: boolean, x: ReadCtx) => boolean
+  /** A card matched by this goes to exile instead of a graveyard (checked for every card, any zone). */
+  exileInsteadOfGraveyard?: (iid: string, x: ReadCtx) => boolean
+  /** Also applies to players: 'player:0' / 'player:1' are passed to `applies` for `prevent`. */
+  players?: boolean
 }
 
 export interface Script {
@@ -202,4 +230,6 @@ export interface Script {
   reminders?: string[]
   /** Anything the script leaves to the players. */
   manual?: string
+  /** A planeswalker's emblem: its text, ongoing effects and triggers (x.self is 'emblem:<id>'). */
+  emblem?: { text: string; statics?: StaticAbility[]; abilities?: Ability[] }
 }

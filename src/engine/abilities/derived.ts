@@ -3,8 +3,8 @@
 
 import type { Card } from '../cards'
 import { type CardInstance, type GameState, type P, instanceType } from '../game'
-import { scriptFor } from './registry'
-import type { Derived, ReadCtx } from './types'
+import { SCRIPTS, scriptFor } from './registry'
+import type { Derived, ReadCtx, StaticAbility } from './types'
 
 export const KEYWORDS = [
   'flying',
@@ -57,6 +57,25 @@ export function hasWord(types: string, word: string): boolean {
 
 let depth = 0
 
+/** Every ongoing effect in play: from permanents on the battlefield and from emblems. */
+export function eachStatic(state: GameState, makeRead: (self: string, me: P) => ReadCtx, fn: (st: StaticAbility, x: ReadCtx) => void) {
+  for (const pl of [0, 1] as P[]) {
+    for (const src of state.players[pl].zones.battlefield) {
+      const sc = state.cards[src]
+      const ss = sc ? scriptFor(sc) : undefined
+      if (!sc || !ss?.statics) continue
+      const x = makeRead(src, sc.controller)
+      for (const st of ss.statics) fn(st, x)
+    }
+  }
+  for (const em of state.emblems ?? []) {
+    const statics = SCRIPTS.get(em.num)?.emblem?.statics
+    if (!statics) continue
+    const x = makeRead(`emblem:${em.id}`, em.owner)
+    for (const st of statics) fn(st, x)
+  }
+}
+
 export function derivedStats(state: GameState, iid: string, cards: Record<string, Card>, makeRead: (self: string, me: P) => ReadCtx): Derived {
   const c = state.cards[iid]
   if (!c) return { power: 0, toughness: 0, keywords: [], types: '', isCreature: false }
@@ -68,27 +87,20 @@ export function derivedStats(state: GameState, iid: string, cards: Record<string
   let types = baseTypes(c, cards)
   const keywords = new Set<string>(script?.keywords ?? printedKeywords(text))
   let notCreature = false
+  for (const k of c.extraKeywords ?? []) keywords.add(k)
 
   if (c.zone === 'battlefield' && depth < 3) {
     depth++
     try {
-      for (const pl of [0, 1] as P[]) {
-        for (const src of state.players[pl].zones.battlefield) {
-          const sc = state.cards[src]
-          const ss = sc ? scriptFor(sc) : undefined
-          if (!sc || !ss?.statics) continue
-          const x = makeRead(src, sc.controller)
-          for (const st of ss.statics) {
-            if (!st.applies(iid, x)) continue
-            if (st.power !== undefined) power += typeof st.power === 'function' ? st.power(iid, x) : st.power
-            if (st.toughness !== undefined) toughness += typeof st.toughness === 'function' ? st.toughness(iid, x) : st.toughness
-            for (const k of st.keywords ?? []) keywords.add(k)
-            for (const k of st.removeKeywords ?? []) keywords.delete(k)
-            if (st.types?.length) types = `${types} ${st.types.join(' ')}`
-            if (st.notCreature) notCreature = true
-          }
-        }
-      }
+      eachStatic(state, makeRead, (st, x) => {
+        if (!st.applies(iid, x)) return
+        if (st.power !== undefined) power += typeof st.power === 'function' ? st.power(iid, x) : st.power
+        if (st.toughness !== undefined) toughness += typeof st.toughness === 'function' ? st.toughness(iid, x) : st.toughness
+        for (const k of st.keywords ?? []) keywords.add(k)
+        for (const k of st.removeKeywords ?? []) keywords.delete(k)
+        if (st.types?.length) types = `${types} ${st.types.join(' ')}`
+        if (st.notCreature) notCreature = true
+      })
     } finally {
       depth--
     }

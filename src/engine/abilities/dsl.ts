@@ -37,3 +37,83 @@ export const anyTarget = (x: ReadCtx): Target[] => [
   ...x.battlefield().filter((i) => x.derived(i).isCreature || /Planeswalker/.test(x.derived(i).types)),
   ...bothPlayers,
 ]
+
+// ----- Milestone 6: ability builders (keep each card's script short) -----
+
+import type { Ability, ActivatedAbility, Ctx, SpellAbility, TriggeredAbility } from './types'
+
+type Fx = (x: Ctx) => void
+type On = (e: GameEvent, x: ReadCtx) => boolean
+
+/** A spell's effect; `targets` chooses targets when it's cast (read them back with `tgt`). */
+export const spell = (label: string, effect: Fx, targets?: Fx): SpellAbility => ({ id: 'spell', kind: 'spell', label, effect, targets })
+/** A triggered ability. */
+export const trig = (id: string, label: string, on: On, effect: Fx, opts: Partial<TriggeredAbility> = {}): TriggeredAbility => ({ id, kind: 'triggered', label, on, effect, ...opts })
+/** "When this enters, …" */
+export const etb = (label: string, effect: Fx, opts: Partial<TriggeredAbility> = {}) => trig('etb', label, entersSelf, effect, opts)
+/** "When this dies, …" */
+export const dies = (label: string, effect: Fx, opts: Partial<TriggeredAbility> = {}) => trig('dies', label, diesSelf, effect, opts)
+/** An activated ability ("{2}, {T}: …"). `pay` pays the non-mana costs. */
+export const act = (id: string, label: string, cost: string, effect: Fx, opts: Partial<ActivatedAbility> = {}): ActivatedAbility => ({ id, kind: 'activated', label, cost, effect, ...opts })
+/** "{T}: …" — taps the card as its cost. */
+export const tapAbility = (id: string, label: string, cost: string, effect: Fx, opts: Partial<ActivatedAbility> = {}): ActivatedAbility =>
+  act(id, label, cost, effect, {
+    ...opts,
+    pay: (x) => {
+      if (x.inst(x.self)?.tapped) throw new Error('already tapped')
+      x.tap(x.self)
+      opts.pay?.(x)
+    },
+  })
+/** A planeswalker loyalty ability (+N / −N / −X). */
+export const loyalty = (n: number | 'X', label: string, effect: Fx, id?: string): ActivatedAbility => ({
+  id: id ?? `loyalty${n === 'X' ? 'X' : n >= 0 ? `+${n}` : n}`,
+  kind: 'activated',
+  label,
+  cost: n === 'X' ? '−X' : n > 0 ? `+${n}` : n === 0 ? '0' : `−${-n}`,
+  loyalty: n,
+  effect,
+})
+
+/** A target chosen on cast, if it's still there (on the battlefield or stack, or a player). */
+export const tgt = (x: Ctx, i = 0): Target | null => {
+  const t = x.targets[i]
+  if (!t) return null
+  if (t.startsWith('player:')) return t
+  const z = x.inst(t)?.zone
+  return z === 'battlefield' || z === 'stack' ? t : null
+}
+/** Same, for a target chosen in a graveyard. */
+export const tgtIn = (x: Ctx, zone: string, i = 0): string | null => {
+  const t = x.targets[i]
+  return t && x.inst(t)?.zone === zone ? t : null
+}
+
+// ----- common card tests -----
+export const isType = (x: ReadCtx, iid: string, t: string) => new RegExp(`\\b${t}\\b`).test(x.derived(iid).types || x.card(iid)?.type || '')
+export const cardIs = (x: ReadCtx, iid: string, t: string) => new RegExp(`\\b${t}\\b`).test(x.card(iid)?.type ?? x.inst(iid)?.spec?.type ?? '')
+export const nonland = (x: ReadCtx, iid: string) => !x.is(iid, 'Land')
+export const mv = (x: ReadCtx, iid: string) => x.card(iid)?.manaValue ?? 0
+export const permanentsOf = (x: ReadCtx, p: P) => x.battlefield(p)
+/** "a creature you control" / "an opponent controls" etc. */
+export const myCreatures = (x: ReadCtx) => x.creatures(x.me)
+export const oppCreatures = (x: ReadCtx) => x.creatures(x.opp)
+export const others = (x: ReadCtx, list: string[]) => list.filter((i) => i !== x.self)
+/** "Whenever you cast a … spell" */
+export const youCast = (filter: (iid: string, x: ReadCtx) => boolean = () => true): On => (e, x) => e.type === 'cast' && e.controller === x.me && filter(e.iid, x)
+/** "Whenever another creature you control dies" */
+export const creatureDies = (filter: (lki: import('../game').CardInstance, x: ReadCtx) => boolean): On => (e, x) =>
+  e.type === 'leaves' && e.to === 'graveyard' && /\bCreature\b/.test([x.cards[e.lki.num ?? '']?.type ?? e.lki.spec?.type ?? '', ...(e.lki.extraTypes ?? [])].join(' ')) && filter(e.lki, x)
+/** "At the beginning of combat on your turn" (the Combat phase starts). */
+export const yourCombat = (e: GameEvent, x: ReadCtx) => e.type === 'phase' && e.phase === 'combat' && e.active === x.me
+/** "At the beginning of your precombat main phase" */
+export const yourMain1 = (e: GameEvent, x: ReadCtx) => e.type === 'phase' && e.phase === 'main1' && e.active === x.me
+/** "Whenever you draw a card" (not the first in the draw step if `notFirst`). */
+export const youDraw = (notFirst = false): On => (e, x) => e.type === 'draw' && e.player === x.me && (!notFirst || !e.firstInDrawStep)
+/** "Whenever this blocks" — combat blocks are recorded when declared; scripts get the 'attacks' event only. */
+export const attacksAny = (e: GameEvent, x: ReadCtx) => e.type === 'attacks' && e.controller === x.me
+export type { Ability }
+/** "Whenever this blocks" */
+export const blocksSelf = (e: GameEvent, x: ReadCtx) => e.type === 'blocks' && e.iid === x.self
+/** "Whenever this becomes blocked" */
+export const blockedSelf = (e: GameEvent, x: ReadCtx) => e.type === 'blocks' && e.blocking === x.self

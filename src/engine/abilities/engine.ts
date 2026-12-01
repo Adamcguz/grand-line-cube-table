@@ -18,11 +18,12 @@ import {
   internals,
   other,
 } from '../game'
-import { CtxImpl, Pause, makeRead } from './ctx'
-import { derivedStats } from './derived'
+import { CtxImpl, Pause, makeRead, preventedBy } from './ctx'
+import { derivedStats, eachStatic } from './derived'
 import { cardText, genericAbilities } from './generic'
 import { isPermanent } from '../deck'
-import { scriptFor } from './registry'
+import { SCRIPTS, scriptFor } from './registry'
+import { MANUAL_REASON } from './scripts/MANUAL'
 import type { Ability, CastOption, Derived, SpellAbility } from './types'
 
 type Cards = Record<string, Card>
@@ -42,6 +43,15 @@ export function findAbility(c: CardInstance | undefined, id: string, cards: Card
   return abilitiesFor(c, cards).find((a) => a.id === id)
 }
 
+/** The ability a run refers to: a card's, or an emblem's ('emblem:<id>' abilities). */
+function abilityOf(state: GameState, run: AbilityRun, cards: Cards): Ability | undefined {
+  if (run.ability.startsWith('emblem:')) {
+    const id = run.ability.slice(7)
+    return SCRIPTS.get(run.num)?.emblem?.abilities?.find((a) => a.id === id)
+  }
+  return findAbility(state.cards[run.source] ?? (run.data?.lki as CardInstance | undefined), run.ability, cards)
+}
+
 export function spellAbility(c: CardInstance | undefined, cards: Cards): SpellAbility | undefined {
   return abilitiesFor(c, cards).find((a): a is SpellAbility => a.kind === 'spell')
 }
@@ -49,6 +59,7 @@ export function spellAbility(c: CardInstance | undefined, cards: Cards): SpellAb
 /** "scripted": the card has its own script. "partial": only abilities read from its text. */
 export function scriptStatus(c: CardInstance | undefined, cards: Cards): 'scripted' | 'partial' | 'manual' {
   if (!c) return 'manual'
+  if (c.num && MANUAL_REASON.has(c.num)) return 'manual'
   if (scriptFor(c)) return 'scripted'
   return genericAbilities(cardText(c, cards), c.spec?.name).length ? 'partial' : 'manual'
 }
@@ -62,7 +73,16 @@ export function usableAbilities(state: GameState, iid: string, cards: Cards): Ab
   const c = state.cards[iid]
   if (!c) return []
   return abilitiesFor(c, cards).filter((a) => {
-    if (a.kind === 'activated') return c.zone === (a.zone ?? 'battlefield') && (!a.oncePerTurn || !state.turnFlags?.[`once:${iid}:${a.id}`])
+    if (a.kind === 'activated') {
+      if (c.zone !== (a.zone ?? 'battlefield')) return false
+      if (a.oncePerTurn && state.turnFlags?.[`once:${iid}:${a.id}`]) return false
+      if (a.loyalty !== undefined) {
+        // One loyalty ability per planeswalker each turn, and only with enough loyalty to pay.
+        if (state.turnFlags?.[`loyalty:${iid}`]) return false
+        if (typeof a.loyalty === 'number' && a.loyalty < 0 && (c.counters.loyalty ?? 0) < -a.loyalty) return false
+      }
+      return true
+    }
     if (a.kind === 'castOption') return a.zones.includes(c.zone)
     return false
   })
@@ -78,7 +98,7 @@ function execute(base: GameState, run: AbilityRun, answers: unknown[], cards: Ca
   s.events = []
   s.pending = null
   const src = s.cards[run.source]
-  const ab = findAbility(src ?? run.data?.lki as CardInstance | undefined, run.ability, cards)
+  const ab = abilityOf(s, run, cards)
   if (!ab) return { done: true, state: s }
   const x = new CtxImpl(s, cards, run, answers)
   try {
@@ -102,6 +122,7 @@ function execute(base: GameState, run: AbilityRun, answers: unknown[], cards: Ca
         ab.effect(x)
         break
       case 'activated':
+        if (typeof ab.loyalty === 'number') x.counters(run.source, 'loyalty', ab.loyalty)
         ab.pay?.(x)
         ab.effect(x)
         break
@@ -132,7 +153,9 @@ function execute(base: GameState, run: AbilityRun, answers: unknown[], cards: Ca
     // A cost that can't be paid (no Food to sacrifice, no charge counter…): nothing happens.
     const s2 = clone(base)
     s2.pending = null
-    log(s2, `${labelFor(base, run, cards)}: ${e instanceof Error ? e.message : 'could not be done'}`)
+    // A bug in a script (not a cost that can't be paid) is marked so tests catch it.
+    const bug = e instanceof TypeError || e instanceof RangeError || e instanceof ReferenceError
+    log(s2, `${labelFor(base, run, cards)}: ${bug ? 'Script error — ' : ''}${e instanceof Error ? e.message : 'could not be done'}`)
     return { done: true, state: s2 }
   }
 }
@@ -147,7 +170,8 @@ function runCastOption(x: CtxImpl, ab: CastOption, src: CardInstance | undefined
 
 function labelFor(state: GameState, run: AbilityRun, cards: Cards): string {
   const c = state.cards[run.source]
-  const ab = findAbility(c, run.ability, cards)
+  const ab = abilityOf(state, run, cards)
+  if (run.ability.startsWith('emblem:')) return `Emblem (${cards[run.num]?.name ?? 'planeswalker'}): ${ab?.label ?? ''}`
   const name = c ? instanceName(c, cards) : 'A card'
   return run.castTargets ? `${name}: choose targets` : `${name}: ${ab?.label ?? run.ability}`
 }
@@ -220,6 +244,19 @@ function processEvent(s: GameState, e: GameEvent, cards: Cards) {
       else runs.push(run)
     }
   }
+  // Emblems trigger like permanents that are always in play.
+  for (const em of s.emblems ?? []) {
+    for (const ab of SCRIPTS.get(em.num)?.emblem?.abilities ?? []) {
+      if (ab.kind !== 'triggered') continue
+      let hit = false
+      try {
+        hit = ab.on(e, makeRead(s, cards, `emblem:${em.id}`, em.owner))
+      } catch {
+        hit = false
+      }
+      if (hit) runs.push({ num: em.num, ability: `emblem:${ab.id}`, source: `emblem:${em.id}`, controller: em.owner, event: e })
+    }
+  }
   const leaving = e.type === 'leaves' ? e.iid : null
   for (const p of [s.active, other(s.active)] as P[]) {
     for (const iid of [...s.players[p].zones.battlefield, ...s.players[p].zones.graveyard, ...s.players[p].zones.exile]) {
@@ -235,12 +272,38 @@ function cardType(c: CardInstance, cards: Cards): string {
   return c.spec?.type ?? (c.num ? (cards[c.num]?.type ?? '') : c.basic ? 'Basic Land' : '')
 }
 
+/**
+ * "If a card would be put into a graveyard, exile it instead" (Level Six Silence, Davy Jones'
+ * Locker, Ryusei Kazan). Runs before triggers so "dies" abilities see where it really went.
+ */
+function replaceGraveyardMoves(s: GameState, events: GameEvent[], cards: Cards) {
+  for (const e of events) {
+    if (e.type !== 'toGraveyard') continue
+    const c = s.cards[e.iid]
+    if (!c || c.zone !== 'graveyard') continue
+    const leaving = events.find((l): l is Extract<GameEvent, { type: 'leaves' }> => l.type === 'leaves' && l.iid === e.iid && l.to === 'graveyard')
+    let why = ''
+    if (s.turnFlags?.[`gyExile:${c.owner}`]) why = 'exiled instead of going to the graveyard'
+    else if (leaving?.lki.eot?.keywords.includes('exile if it would die')) why = 'exiled instead of dying'
+    else {
+      eachStatic(s, (self, me) => makeRead(s, cards, self, me), (st, x) => {
+        if (!why && st.exileInsteadOfGraveyard?.(e.iid, x)) why = `exiled instead (${x.name(x.self)})`
+      })
+    }
+    if (!why) continue
+    moveCard(s, cards, e.iid, 'exile')
+    log(s, `${instanceName(c, cards)} was ${why}`)
+    if (leaving) leaving.to = 'exile'
+  }
+}
+
 /** Process events and run queued abilities until something needs a player's answer. */
 function settle(s: GameState, cards: Cards): GameState {
   for (let guard = 0; guard < 500; guard++) {
     if (s.pending) return s
     const events = s.events ?? []
     s.events = []
+    replaceGraveyardMoves(s, events, cards)
     for (const e of events) processEvent(s, e, cards)
     const queue = s.queue ?? []
     if (!queue.length) {
@@ -252,7 +315,7 @@ function settle(s: GameState, cards: Cards): GameState {
     // A triggered ability whose card has left its zone does nothing (its card was exiled, etc.),
     // unless it is that card's own "leaves" trigger.
     const src = s.cards[run.source]
-    const ab = findAbility(src, run.ability, cards)
+    const ab = abilityOf(s, run, cards)
     if (ab?.kind === 'triggered' && src && run.event) {
       const ownLeave = run.event.type === 'leaves' && run.event.iid === run.source
       if (!ownLeave && !(ab.zones ?? ['battlefield']).includes(src.zone)) continue
@@ -299,7 +362,7 @@ export function proposeCombatDamage(state: GameState, cards: Cards): Assignment[
     const fs = kw.includes('first strike') || kw.includes('double strike')
     return step === 1 ? fs : !fs || kw.includes('double strike')
   }
-  const canHurt = (target: string, srcKw: string[]) => !d(target).keywords.includes('intangible') || srcKw.includes('haki')
+  const canHurt = (target: string, source: string) => !preventedBy(state, cards, source, target, true)
   for (const step of [1, 2] as const) {
     for (const a of state.combat.attacks) {
       const ac = state.cards[a.iid]
@@ -317,7 +380,7 @@ export function proposeCombatDamage(state: GameState, cards: Cards): Assignment[
             const amt = last ? left : Math.min(left, lethal(b, ad.keywords))
             if (amt > 0) {
               out.push({ source: a.iid, target: b, amount: amt, step })
-              if (canHurt(b, ad.keywords)) dmg[b] = (dmg[b] ?? 0) + amt
+              if (canHurt(b, a.iid)) dmg[b] = (dmg[b] ?? 0) + amt
             }
             left -= amt
           })
@@ -328,7 +391,7 @@ export function proposeCombatDamage(state: GameState, cards: Cards): Assignment[
         const bd = d(b)
         if (!deals(bd.keywords, step) || bd.power <= 0) continue
         out.push({ source: b, target: a.iid, amount: bd.power, step })
-        if (canHurt(a.iid, bd.keywords)) dmg[a.iid] = (dmg[a.iid] ?? 0) + bd.power
+        if (canHurt(a.iid, b)) dmg[a.iid] = (dmg[a.iid] ?? 0) + bd.power
       }
     }
     if (step === 1) {
@@ -350,6 +413,11 @@ export function lethalCreatures(state: GameState, cards: Cards): string[] {
       const c = state.cards[iid]
       if (!c) continue
       const d = derived(state, iid, cards)
+      // A planeswalker with no loyalty left.
+      if (c.memo?.loyaltySet && !c.counters.loyalty && /Planeswalker/.test(d.types)) {
+        out.push(iid)
+        continue
+      }
       if (!d.isCreature) continue
       const dmg = c.damage ?? 0
       if (d.toughness <= 0 || (!d.keywords.includes('indestructible') && dmg > 0 && (dmg >= d.toughness || c.deathtouched))) out.push(iid)
@@ -381,7 +449,7 @@ export function playReducer(state: GameState, action: GameAction, cards: Cards):
       }
       const s = r.state
       s.pending = null
-      const ab = findAbility(p.base.cards[p.source], p.ability, cards)
+      const ab = abilityOf(p.base, p, cards)
       if (ab?.kind === 'triggered' || ab?.kind === 'delayed') s.feed = [...(s.feed ?? []), p.label].slice(-6)
       // The computer goes back to whoever had it before the choice.
       if (!s.solo && state.holder !== p.returnTo) {
@@ -413,6 +481,7 @@ export function playReducer(state: GameState, action: GameAction, cards: Cards):
       s.events = []
       if (ab.kind === 'activated') {
         if (ab.oncePerTurn) (s.turnFlags ??= {})[`once:${c.iid}:${ab.id}`] = 1
+        if (ab.loyalty !== undefined) (s.turnFlags ??= {})[`loyalty:${c.iid}`] = 1
         log(s, `${s.players[s.holder].name} activated ${instanceName(c, cards)}: ${ab.label}`)
         return startRun(s, { num: c.num ?? '', ability: ab.id, source: c.iid, controller: s.holder }, cards)
       }
@@ -450,7 +519,7 @@ export function playReducer(state: GameState, action: GameAction, cards: Cards):
         const src = s.cards[a.source]
         if (!src || a.amount <= 0) continue
         const x = new CtxImpl(s, cards, { num: src.num ?? '', ability: 'combat', source: a.source, controller: src.controller }, [])
-        x.damage(a.target, a.amount, a.source)
+        x.damage(a.target, a.amount, a.source, true)
         const player = a.target.startsWith('player:') ? (Number(a.target.slice(7)) as P) : undefined
         ;(s.events ??= []).push({ type: 'combatDamage', iid: a.source, controller: src.controller, target: player !== undefined ? 'player' : a.target, player, amount: a.amount })
       }

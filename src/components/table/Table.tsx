@@ -357,7 +357,34 @@ function PlayerBar({ game, player, viewer, onZone, short, mine }: { game: GameSt
       {z.companion.length > 0 && <ZoneButton id={`${player}:companion`} testId={`companion-${player}`} label={ab('Comp', 'Companion')} count={z.companion.length} onClick={() => onZone('companion')} />}
       {mine && z.sideboard.length > 0 && !game.tableView && <ZoneButton id={`${player}:sideboard`} testId={`sideboard-${player}`} label={ab('SB', 'Sideboard')} count={z.sideboard.length} onClick={() => onZone('sideboard')} />}
       {visibleTo(game, viewer, z.hand[0] ?? '') && !mine && <span className="text-xs text-fuchsia-300">hand visible to you</span>}
+      <Emblems game={game} player={player} />
     </div>
+  )
+}
+
+/** A player's emblems: a chip that opens the list of their texts. */
+function Emblems({ game, player }: { game: GameState; player: P }) {
+  const [open, setOpen] = useState(false)
+  const list = (game.emblems ?? []).filter((e) => e.owner === player)
+  if (!list.length) return null
+  return (
+    <span className="relative shrink-0">
+      <button type="button" data-testid={`emblems-${player}`} onClick={() => setOpen((o) => !o)} className="min-h-11 rounded-md bg-violet-800 px-2 text-xs text-violet-50">
+        ✦ {list.length === 1 ? 'Emblem' : `${list.length} emblems`}
+      </button>
+      {open && (
+        <span role="dialog" aria-label="Emblems" className="fixed inset-x-4 top-12 z-40 mx-auto block max-w-md rounded-xl bg-slate-900 p-3 text-sm text-slate-100 shadow-xl ring-1 ring-violet-500">
+          {list.map((e) => (
+            <span key={e.id} className="mb-2 block">
+              ✦ {e.text}
+            </span>
+          ))}
+          <button type="button" onClick={() => setOpen(false)} className="min-h-11 w-full rounded-md bg-slate-800">
+            Close
+          </button>
+        </span>
+      )}
+    </span>
   )
 }
 
