@@ -7,7 +7,7 @@ import { MANUAL } from './scripts/MANUAL'
 import { type Group, groupOf, list } from './goldens'
 
 /** Batches finished so far (Milestone 6 adds one at a time). */
-const DONE: Group[] = ['W', 'U', 'B', 'R', 'G', 'Multi', 'Artifact']
+const DONE: Group[] = ['W', 'U', 'B', 'R', 'G', 'Multi', 'Artifact', 'Land']
 
 const testSource = readdirSync('src/engine/abilities')
   .filter((f) => f.endsWith('.test.ts') && f !== 'smoke.test.ts' && f !== 'coverage.test.ts')
