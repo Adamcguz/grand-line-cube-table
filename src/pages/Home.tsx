@@ -1,13 +1,22 @@
 import { Link } from 'react-router-dom'
-
-const tiles = [
-  { to: '/cards', title: 'Card Browser', blurb: 'Search all 540 cards', ready: true },
-  { to: '/draft', title: 'Draft', blurb: 'Booster draft vs. bots', ready: false },
-  { to: '/decks', title: 'Decks', blurb: 'Build from your pool', ready: false },
-  { to: '/play', title: 'Play', blurb: 'Pass-and-play table', ready: false },
-]
+import { useDraftStore } from '../store/useDraftStore'
 
 export function Home() {
+  const draft = useDraftStore((s) => s.draft)
+  const inProgress = draft && draft.screen !== 'done'
+  const tiles = [
+    { to: '/cards', title: 'Card Browser', blurb: 'Search all 540 cards', ready: true },
+    inProgress
+      ? {
+          to: '/draft',
+          title: 'Resume draft',
+          blurb: `Pack ${draft.round + 1}, pick ${draft.pick + 1}`,
+          ready: true,
+        }
+      : { to: '/draft/new', title: 'Draft', blurb: 'Booster draft vs. bots', ready: true },
+    { to: '/decks', title: 'Decks', blurb: 'Build from your pool', ready: false },
+    { to: '/play', title: 'Play', blurb: 'Pass-and-play table', ready: false },
+  ]
   return (
     <main className="mx-auto flex min-h-dvh max-w-5xl flex-col justify-center gap-6 px-6 py-6">
       <header>
@@ -37,6 +46,11 @@ export function Home() {
           ),
         )}
       </nav>
+      {draft?.screen === 'done' && (
+        <Link to="/draft" className="self-start text-sm text-amber-300 underline underline-offset-4">
+          See the last draft’s pools
+        </Link>
+      )}
     </main>
   )
 }

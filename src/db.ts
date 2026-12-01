@@ -1,17 +1,32 @@
 import Dexie, { type EntityTable } from 'dexie'
 
-/** Generic key/value settings (filters, preferences). Drafts, decks and games get their own tables later. */
+import type { DraftState } from './engine/draft'
+
+/** Generic key/value settings (filters, preferences, the current draft id). */
 export interface SettingRow {
   key: string
   value: unknown
 }
 
+/** A saved draft: the state plus the one-step undo snapshot. Written after every action. */
+export interface DraftRow {
+  id: string
+  state: DraftState
+  undo: DraftState | null
+  updatedAt: number
+}
+
 export const db = new Dexie('grand-line-cube-table') as Dexie & {
   settings: EntityTable<SettingRow, 'key'>
+  drafts: EntityTable<DraftRow, 'id'>
 }
 
 db.version(1).stores({
   settings: 'key',
+})
+db.version(2).stores({
+  settings: 'key',
+  drafts: 'id, updatedAt',
 })
 
 export async function loadSetting<T>(key: string): Promise<T | undefined> {
@@ -28,5 +43,21 @@ export async function saveSetting(key: string, value: unknown): Promise<void> {
     await db.settings.put({ key, value })
   } catch {
     // Private browsing or blocked storage: the app still works, it just won't remember.
+  }
+}
+
+export async function saveDraft(row: DraftRow): Promise<void> {
+  try {
+    await db.drafts.put(row)
+  } catch {
+    // Storage blocked: the draft still runs, it just can't be resumed.
+  }
+}
+
+export async function loadDraft(id: string): Promise<DraftRow | undefined> {
+  try {
+    return await db.drafts.get(id)
+  } catch {
+    return undefined
   }
 }

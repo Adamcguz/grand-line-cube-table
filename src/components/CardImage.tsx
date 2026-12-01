@@ -19,11 +19,12 @@ interface Props {
   faceDown?: boolean
   className?: string
   onClick?: () => void
+  onDoubleClick?: () => void
   eager?: boolean
 }
 
 /** A card at the real 488:683 ratio. */
-export function CardImage({ card, faceDown, className = '', onClick, eager }: Props) {
+export function CardImage({ card, faceDown, className = '', onClick, onDoubleClick, eager }: Props) {
   const { src, failed, onError } = useCardSrc(card, faceDown)
   const label = faceDown || !card ? 'Face-down card' : card.name
 
@@ -49,6 +50,7 @@ export function CardImage({ card, faceDown, className = '', onClick, eager }: Pr
     <button
       type="button"
       onClick={onClick}
+      onDoubleClick={onDoubleClick}
       aria-label={label}
       className={`${box} block cursor-zoom-in rounded-[4.5%] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400`}
     >
