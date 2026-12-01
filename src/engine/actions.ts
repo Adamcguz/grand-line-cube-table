@@ -1,5 +1,6 @@
 // Every user action is a plain, typed object. Components dispatch these; pure reducers apply them.
 import type { ColorLetter } from './cards'
+import type { P, Phase, Position, Row, TokenSpec, Zone } from './game'
 
 export type DraftAction =
   /** A human takes a card from the pack in front of them. */
@@ -19,4 +20,75 @@ export type DeckAction =
   | { type: 'deck/unlock' }
   | { type: 'deck/rename'; name: string }
 
-export type Action = DraftAction | DeckAction
+export type GameAction =
+  // setup
+  | { type: 'game/choosePlayDraw'; play: boolean }
+  | { type: 'game/mulligan' }
+  | { type: 'game/keep'; bottom: string[] }
+  // hand-off
+  | { type: 'game/ready' }
+  | { type: 'game/pass' }
+  | { type: 'game/askResponse' }
+  | { type: 'game/responseDone' }
+  | { type: 'game/toggleTableView' }
+  // cards
+  | { type: 'game/move'; iid: string; to: Zone; position?: Position; faceDown?: boolean; row?: Row }
+  | { type: 'game/resolve'; iid: string }
+  | { type: 'game/tap'; iid: string }
+  | { type: 'game/untap'; iid: string }
+  | { type: 'game/toggleNoUntap'; iid: string }
+  | { type: 'game/counter'; iid: string; kind: string; delta: number }
+  | { type: 'game/attach'; iid: string; to: string }
+  | { type: 'game/detach'; iid: string }
+  | { type: 'game/dropAttachments'; iid: string }
+  | { type: 'game/setController'; iid: string; to: P }
+  | { type: 'game/note'; iid: string; text: string }
+  | { type: 'game/upkeepReminder'; iid: string; text: string }
+  | { type: 'game/createToken'; player: P; token: TokenSpec; count: number; tapped?: boolean }
+  | { type: 'game/copyCard'; iid: string }
+  | { type: 'game/flipFaceDown'; iid: string }
+  | { type: 'game/companionToHand' }
+  // library
+  | { type: 'game/draw'; player: P; n: number }
+  | { type: 'game/mill'; player: P; n: number }
+  | { type: 'game/shuffle'; player: P }
+  | { type: 'game/revealTop'; player: P }
+  | {
+      type: 'game/arrangeTop'
+      player: P
+      top: string[]
+      bottom: string[]
+      graveyard: string[]
+      hand: string[]
+      exile?: string[]
+      /** "scried", "surveilled", "looked at"… for the log. */
+      label?: string
+    }
+  | { type: 'game/search'; iid: string; to: 'hand' | 'battlefield' | 'graveyard' | 'top'; shuffle: boolean; reveal?: boolean }
+  | { type: 'game/putNthFromTop'; iid: string; n: number }
+  | { type: 'game/exileTopPlayable'; player: P; n: number }
+  | { type: 'game/conjurePowerNine'; player: P }
+  // secret reveals
+  | { type: 'game/offerTopLook'; owner: P; n: number }
+  | { type: 'game/revealHand' }
+  | { type: 'game/closePrivate' }
+  // shared
+  | { type: 'game/wheel'; replaceOpponentDraws?: boolean; treasure?: TokenSpec }
+  | { type: 'game/coin' }
+  | { type: 'game/dice'; sides: number }
+  | { type: 'game/controlNextTurn' }
+  // turns
+  | { type: 'game/nextPhase' }
+  | { type: 'game/setPhase'; phase: Phase }
+  | { type: 'game/endTurn' }
+  | { type: 'game/addExtraTurn'; player: P }
+  // combat
+  | { type: 'game/attack'; iid: string; target: 'player' | string; noTap?: boolean }
+  | { type: 'game/block'; iid: string; blocking: string }
+  | { type: 'game/clearCombat' }
+  // game flow
+  | { type: 'game/life'; player: P; delta: number }
+  | { type: 'game/concede'; player: P }
+  | { type: 'game/declareWinner'; player: P }
+
+export type Action = DraftAction | DeckAction | GameAction
