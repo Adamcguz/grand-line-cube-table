@@ -1,6 +1,11 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
 import { serveLocalCardImages } from './helpers'
 import { assertHiddenHand, game, ready, readyIfPass, startMatch } from './play-helpers'
+
+const TYPES: Record<string, string> = Object.fromEntries(
+  (JSON.parse(readFileSync('public/data/cards.json', 'utf8')).cards as { num: string; type: string }[]).map((c) => [c.num, c.type]),
+)
 
 test.beforeEach(async ({ page }, info) => {
   test.skip(info.project.name === 'desktop', 'Touch layout spec: phone and tablet only.')
@@ -97,6 +102,9 @@ test('counters open as sheets; long-press opens the card menu; touch drag plays 
   // Touch-hold and drag from the hand onto my battlefield.
   const target = page.locator(`[data-drop^="${me}:battlefield"]`).first()
   await touch(page, page.locator(`[data-iid="${first}"]`), target, 300)
-  await expect.poll(async () => (await game(page)).cards[first]!.zone).toBe('battlefield')
+  // A permanent enters; an instant or sorcery dropped on the battlefield is cast instead (Milestone 7).
+  const num = (g.cards[first] as unknown as { num?: string }).num
+  const spell = !!num && /\b(Instant|Sorcery)\b/.test(TYPES[num] ?? '')
+  await expect.poll(async () => (await game(page)).cards[first]!.zone).toBe(spell ? 'stack' : 'battlefield')
   await assertHiddenHand(page)
 })

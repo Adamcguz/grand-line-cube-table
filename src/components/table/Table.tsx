@@ -524,7 +524,7 @@ function CenterBar({
         </Drop>
       )}
       {game.combat.attacks.length > 0 && (
-        <button type="button" onClick={onDamage} className={`${btn} shrink-0 bg-red-700 font-semibold text-white`}>
+        <button type="button" onClick={onDamage} className={`${btn} shrink-0 font-semibold ${game.combatStep === 'done' ? 'bg-slate-800 text-slate-300' : 'bg-red-700 text-white'}`}>
           {short ? 'Damage' : 'Combat damage'}
         </button>
       )}
