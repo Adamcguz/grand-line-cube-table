@@ -20,7 +20,7 @@ interface GameStore {
   tokens: TokenPresets
   loaded: boolean
   init: (cards: Card[]) => Promise<void>
-  newMatch: (decks: Deck[], bestOf: 1 | 3, freeMulligan: boolean) => void
+  newMatch: (decks: Deck[], bestOf: 1 | 3, freeMulligan: boolean, autoHandoffs?: boolean) => void
   dispatch: (action: MatchAction) => void
   canUndo: () => boolean
   undo: () => void
@@ -59,9 +59,9 @@ export const useGameStore = create<GameStore>((set, get) => {
       const match = id ? ((await loadMatch(id)) ?? null) : null
       set({ cards: index, tokens, loaded: true, match })
     },
-    newMatch: (decks, bestOf, freeMulligan) => {
+    newMatch: (decks, bestOf, freeMulligan, autoHandoffs = true) => {
       const id = `m-${Date.now().toString(36)}-${randomSeed().toString(36)}`
-      const match = createMatch({ id, seed: randomSeed(), decks, bestOf, freeMulligan }, get().cards)
+      const match = createMatch({ id, seed: randomSeed(), decks, bestOf, freeMulligan, autoHandoffs }, get().cards)
       set({ match, history: [] })
       void saveSetting(CURRENT_KEY, id)
       persist(match)

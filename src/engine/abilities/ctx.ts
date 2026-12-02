@@ -440,6 +440,7 @@ export class CtxImpl implements Ctx {
     if (!c || c.zone !== 'battlefield' || c.controller === p) return
     removeFromZone(this.state, c)
     c.controller = p
+    c.sinceTurn = this.state.turn
     this.state.players[p].zones.battlefield.push(iid)
     this.log(`${this.pn(p)} gained control of ${this.name(iid)}`)
   }

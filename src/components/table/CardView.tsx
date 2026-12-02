@@ -5,7 +5,7 @@ import { BASIC_NAMES } from '../../engine/deck'
 import { type CardInstance, type GameState, type P, type TokenSpec, visibleTo } from '../../engine/game'
 import { useCardSrc } from '../CardImage'
 import { useGameStore } from '../../store/useGameStore'
-import { derived } from '../../engine/abilities/engine'
+import { derived, summoningSick } from '../../engine/abilities/engine'
 
 const BASIC_STYLE: Record<ColorLetter, { band: string; pip: string; sym: string }> = {
   W: { band: 'from-amber-50 to-amber-200', pip: 'bg-amber-100 text-amber-900', sym: '☀' },
@@ -88,7 +88,17 @@ interface Props {
   onDoubleClick?: (iid: string) => void
   className?: string
   style?: CSSProperties
-  highlight?: boolean
+  /** A ring: 'can' may act (attack/block), 'chosen' picked, 'target' can be pointed at, 'hint' castable now. */
+  highlight?: Highlight
+}
+
+export type Highlight = boolean | 'can' | 'chosen' | 'target' | 'hint' | undefined
+const RING: Record<string, string> = {
+  true: 'ring-2 ring-amber-400',
+  can: 'ring-4 ring-amber-400',
+  chosen: 'ring-4 ring-red-500',
+  target: 'ring-4 ring-violet-400',
+  hint: 'ring-4 ring-emerald-400',
 }
 
 /** A card on the table. Tap: zoom. Right-click or long-press: menu. Drag: move between zones. */
@@ -103,6 +113,7 @@ export function CardView({ game, iid, viewer, draggable, onZoom, onMenu, onDoubl
   const d = onBattlefield && visible ? derived(game, iid, useGameStore.getState().cards) : null
   const flags = d?.keywords.filter((k) => k.startsWith("can't") || k.startsWith('protection')) ?? []
   const attached = Object.values(game.cards).filter((x) => x.attachedTo === iid).length
+  const sick = !!d?.isCreature && summoningSick(game, iid, useGameStore.getState().cards)
 
   const click = () => {
     if (!onDoubleClick) return onZoom?.(iid)
@@ -125,6 +136,7 @@ export function CardView({ game, iid, viewer, draggable, onZoom, onMenu, onDoubl
       data-iid={iid}
       data-zone={c.zone}
       data-tapped={tapped || undefined}
+      data-highlight={highlight ? String(highlight) : undefined}
       onContextMenu={(e) => {
         e.preventDefault()
         onMenu?.(iid)
@@ -139,7 +151,7 @@ export function CardView({ game, iid, viewer, draggable, onZoom, onMenu, onDoubl
         onDoubleClick={dbl}
         className={`absolute top-1/2 left-1/2 block -translate-x-1/2 -translate-y-1/2 transition-transform ${
           tapped ? 'aspect-[488/683] h-[140%] rotate-90' : 'h-full w-full'
-        } rounded-[5%] ${highlight ? 'ring-2 ring-amber-400' : ''}`}
+        } rounded-[5%] ${highlight ? RING[String(highlight)] : ''}`}
       >
         <InstanceFace c={c} visible={visible} />
       </button>
@@ -153,6 +165,7 @@ export function CardView({ game, iid, viewer, draggable, onZoom, onMenu, onDoubl
         </div>
       )}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap justify-end gap-0.5 p-0.5 text-[10px]">
+        {sick && <span data-testid="sick" className="rounded bg-slate-950/90 px-1" title="Summoning sick: can't attack or use {T} abilities this turn">💤</span>}
         {c.isToken && <span className="rounded bg-slate-950/90 px-1 text-slate-200">token</span>}
         {c.controller !== c.owner && onBattlefield && <span className="rounded bg-fuchsia-700 px-1 text-white" title="Controlled by the other player">⇄</span>}
         {c.noUntap && <span className="rounded bg-slate-950/90 px-1" title="Doesn't untap next untap step">⏸</span>}

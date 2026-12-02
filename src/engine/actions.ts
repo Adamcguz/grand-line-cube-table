@@ -29,6 +29,11 @@ export type GameAction =
   | { type: 'game/ready' }
   | { type: 'game/pass' }
   | { type: 'game/askResponse' }
+  /** Declare all attackers at once (Milestone 7); then the defender gets the computer to block. */
+  | { type: 'game/declareAttackers'; attacks: { iid: string; target: 'player' | string; noTap?: boolean }[] }
+  /** Declare all blockers at once; then the attacker gets the computer for damage. */
+  | { type: 'game/declareBlockers'; blocks: { iid: string; blocking: string }[] }
+  | { type: 'game/toggleAutoHandoffs' }
   | { type: 'game/responseDone' }
   | { type: 'game/toggleTableView' }
   // cards

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { mainCount } from '../engine/deck'
+import { isTestDeck, mainCount } from '../engine/deck'
 import { useDeckStore } from '../store/useDeckStore'
 import { useGameStore } from '../store/useGameStore'
 
@@ -20,13 +20,14 @@ export function PlaySetup() {
   const [b, setB] = useState<string | null>(locked[1]?.id ?? null)
   const [bestOf, setBestOf] = useState<1 | 3>(3)
   const [free, setFree] = useState(false)
+  const [handoffs, setHandoffs] = useState(true)
   const inProgress = match && match.stage !== 'done'
 
   const start = (ids: string[]) => {
     if (inProgress && !window.confirm('Start a new match? The match in progress will be replaced.')) return
     const chosen = ids.map((id) => decks.find((d) => d.id === id)).filter((d) => !!d)
     if (!chosen.length) return
-    newMatch(chosen, bestOf, free)
+    newMatch(chosen, bestOf, free, handoffs)
     navigate('/play')
   }
 
@@ -72,7 +73,7 @@ export function PlaySetup() {
                 <legend className="mb-1 text-sm text-slate-400">{label}</legend>
                 {locked.map((d) => (
                   <button key={d.id} type="button" aria-pressed={value === d.id} onClick={() => setValue(d.id)} className={chip(value === d.id)}>
-                    {d.owner} — {d.name} <span className="text-xs text-slate-400">({mainCount(d)})</span>
+                    {d.owner} — {d.name} <span className="text-xs text-slate-400">({mainCount(d)}){isTestDeck(d) ? ' · Test deck' : ''}</span>
                   </button>
                 ))}
               </fieldset>
@@ -89,6 +90,10 @@ export function PlaySetup() {
             <label className="flex min-h-11 items-center gap-2 text-sm text-slate-300">
               <input type="checkbox" checked={free} onChange={(e) => setFree(e.target.checked)} className="size-5" />
               Free first mulligan (house rule)
+            </label>
+            <label className="flex min-h-11 items-center gap-2 text-sm text-slate-300" title="After a spell or an attack, the computer goes to the other player so they can respond or block.">
+              <input type="checkbox" data-testid="setup-handoffs" checked={handoffs} onChange={(e) => setHandoffs(e.target.checked)} className="size-5" />
+              Automatic hand-offs
             </label>
           </div>
           <button

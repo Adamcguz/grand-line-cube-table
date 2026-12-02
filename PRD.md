@@ -262,7 +262,7 @@ Every action goes through one reducer, so undo, the log and saving all fall out 
 
 ## Milestones and acceptance criteria
 
-Build in milestones, each usable on its own; hand Claude Code one milestone at a time and test before moving on. Milestones 5 and 6 were added after v1 shipped.
+Build in milestones, each usable on its own; hand Claude Code one milestone at a time and test before moving on. Milestones 5, 6 and 7 were added after v1 shipped.
 
 1. **Foundation** — Vite app, `cards.json` loader, card image component with full-size zoom, card browser with search and filters, IndexedDB saving. *Done when* all 540 cards display with correct art and the zoom shows the whole card.
 2. **Draft** — draft setup, pack generation with Power packs, pick screen, bots, pass screen between human drafters. *Done when* two humans and six bots finish a draft on one computer; bots end in two colors; no card repeats; the Power rule holds; neither human's picks show on the other's turn; closing and reopening the tab resumes the draft.
@@ -270,11 +270,13 @@ Build in milestones, each usable on its own; hand Claude Code one milestone at a
 4. **Play table** — zones, card actions, library and shared actions, pass screen, response hand-off, phases, log, undo, best-of-three. *Done when* a Playwright test shows the non-holder's hand never renders face up, and a full game from the playtests (Kureha vs Thriller Bark) can be played start to finish.
 5. **Card scripts: framework and playtest decks** — the ability engine (effects, targets, choices, triggers, ongoing effects, combat damage and deaths), search quick filters, looking at a hand, and scripts for the 54 cards in the Kureha and Thriller Bark decks plus both Morgans cards. *Done when* each of those cards resolves as written through its abilities with a test; a Kureha vs Thriller Bark game plays through the UI using the scripts with the hidden-hand check passing after every step; and every unscripted card still works through the manual table.
 6. **Card scripts: the rest of the cube** — the remaining cards in batches by color (white, blue, black, red, green, multicolor, artifacts, lands). *Done when* every card is scripted, or listed as manual with the reason, and every scripted card has a test.
+7. **Smoother play and test decks** — casting by double-click or drag, tap-to-attack and tap-to-block with summoning sickness tracked, automatic hand-offs after spells and attacks (a match setting, on by default, never in Practice), and test decks built from the whole cube. *Done when* dragging or double-clicking an instant or sorcery casts it with its prompts; in combat only creatures that can attack are highlighted (summoning sickness and haste respected), attacks are declared by tapping, the defender gets the computer and blocks by tapping, and the damage sheet opens by itself; casting a spell hands the other player a Respond/Pass screen, Pass resolves it and a response stacks on top and goes back; a test deck can be built from the whole cube with search, locked at 40+, and played (including in Practice); and the hidden-hand check still passes after every step.
 
 **Decisions**
 
 - **Hosting:** published to GitHub Pages, and every screen must work on a phone in landscape.
 - **Bot opponents:** not in v1. Bots that play need either a full rules engine for all 540 custom cards (very large) or a Claude-powered opponent that reads the table and picks actions through the Claude API, the way the playtests worked (v2, needs your own API key entered in settings). The card scripts (Milestones 5 and 6) are a stepping stone: they describe each card's abilities in a form a future engine or opponent can use.
-- **Card behaviour:** scripts carry out each card's text, but the players stay in charge (no priority enforcement, mana on the honor system), so one shared computer stays quick to pass back and forth.
+- **Card behaviour:** scripts carry out each card's text, but the players stay in charge (mana on the honor system, no rules enforcement beyond the checks named here), so one shared computer stays quick to pass back and forth.
+- **Hand-offs (Milestone 7):** after a spell or an attack the computer always goes to the other player, even when they have nothing to cast, so the hand-off never tells anyone what the other player holds. Players can turn automatic hand-offs off (match setup or the table's More menu) and use "Ask for a response" instead.
 - **Pure reducers:** required, so a server for online play can be added later without a rewrite.
 - **Draft formats:** booster draft only for v1.

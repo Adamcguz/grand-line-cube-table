@@ -69,6 +69,7 @@ export async function startMatch(page: Page) {
   await page.goto('./#/play/new')
   await page.getByRole('group', { name: 'Player 1' }).getByRole('button', { name: /^Adam — Kureha/ }).click()
   await page.getByRole('group', { name: 'Player 2' }).getByRole('button', { name: /^Claude — Thriller Bark/ }).click()
+  await page.getByTestId('setup-handoffs').uncheck() // these specs drive the stack and combat by hand
   await page.getByRole('button', { name: 'Start match' }).click()
   await expect(page.getByTestId('pass-screen')).toBeVisible()
 }

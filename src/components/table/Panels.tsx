@@ -657,6 +657,9 @@ export function MoreSheet({ game, onClose, onToken }: { game: GameState; onClose
         </button>
         {!game.solo && (
           <>
+            <button type="button" data-testid="toggle-handoffs" className={sheetBtn} onClick={() => run({ type: 'game/toggleAutoHandoffs' })}>
+              Automatic hand-offs: {game.autoHandoffs === false ? 'off' : 'on'}
+            </button>
             <button type="button" className={sheetBtn} onClick={() => run({ type: 'game/revealHand' })}>
               Reveal my hand to {game.players[other(me)].name}
             </button>

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { type Deck, mainCount, parseDeckText } from '../engine/deck'
+import { type Deck, isTestDeck, mainCount, parseDeckText } from '../engine/deck'
 import { useDeckStore } from '../store/useDeckStore'
 
 const btn = 'min-h-11 rounded-lg px-3 font-medium'
@@ -12,12 +12,16 @@ export function Decks() {
   const navigate = useNavigate()
   const [gate, setGate] = useState<Deck | null>(null)
   const [importing, setImporting] = useState(false)
+  const [testing, setTesting] = useState(false)
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-4xl flex-col gap-3 px-4 py-3">
       <header className="flex flex-wrap items-center gap-2">
         <h1 className="text-2xl font-bold text-amber-300">Decks</h1>
         <span className="flex-1" />
+        <button type="button" data-testid="new-test-deck" onClick={() => setTesting(true)} className={`${btn} bg-slate-800 text-slate-200 hover:bg-slate-700`}>
+          New test deck
+        </button>
         <button type="button" onClick={() => setImporting(true)} className={`${btn} bg-slate-800 text-slate-200 hover:bg-slate-700`}>
           Import deck
         </button>
@@ -35,7 +39,10 @@ export function Decks() {
           {entries.map(({ deck }) => (
             <li key={deck.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-800 bg-slate-900 px-3 py-2">
               <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold text-slate-100">{deck.name}</p>
+                <p className="truncate font-semibold text-slate-100">
+                  {deck.name}
+                  {isTestDeck(deck) && <span className="ml-2 rounded bg-violet-500/25 px-1.5 py-0.5 text-xs font-medium text-violet-200">Test deck</span>}
+                </p>
                 <p className="text-sm text-slate-400">
                   {deck.owner} · {deck.locked ? `🔒 Locked · ${mainCount(deck)} cards` : `Building · ${mainCount(deck)} / 40`}
                 </p>
@@ -77,6 +84,7 @@ export function Decks() {
         </div>
       )}
 
+      {testing && <TestDeckDialog onClose={() => setTesting(false)} onDone={(id) => navigate(`/decks/${id}`)} />}
       {importing && <ImportDialog onClose={() => setImporting(false)} onDone={(id) => navigate(`/decks/${id}`)} />}
     </main>
   )
@@ -128,6 +136,33 @@ function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: s
             className={`${btn} bg-amber-400 text-slate-950 disabled:opacity-40`}
           >
             Import
+          </button>
+          <button type="button" onClick={onClose} className={`${btn} bg-slate-800 text-slate-200`}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** A deck built from the whole cube, to try out cards (Milestone 7). */
+function TestDeckDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: string) => void }) {
+  const createTest = useDeckStore((s) => s.createTest)
+  const [owner, setOwner] = useState('')
+  const [name, setName] = useState('')
+  return (
+    <div role="dialog" aria-modal="true" aria-label="New test deck" className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-3">
+      <div className="flex max-h-full w-full max-w-lg flex-col gap-2 overflow-y-auto rounded-xl bg-slate-900 p-4">
+        <h2 className="text-lg font-semibold text-slate-100">New test deck</h2>
+        <p className="text-sm text-slate-400">Pick any cards from the whole cube (one of each, 40 cards or more) to try out mechanics. It plays like any other deck, in Practice too.</p>
+        <div className="flex flex-wrap gap-2">
+          <input aria-label="Owner" placeholder="Owner (e.g. Adam)" value={owner} onChange={(e) => setOwner(e.target.value)} className="min-h-11 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 text-slate-100" />
+          <input aria-label="Deck name" placeholder="Deck name" value={name} onChange={(e) => setName(e.target.value)} className="min-h-11 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 text-slate-100" />
+        </div>
+        <div className="flex gap-2">
+          <button type="button" data-testid="create-test-deck" onClick={() => onDone(createTest(owner, name))} className={`${btn} bg-amber-400 text-slate-950`}>
+            Create
           </button>
           <button type="button" onClick={onClose} className={`${btn} bg-slate-800 text-slate-200`}>
             Cancel

@@ -25,6 +25,7 @@ import {
   deckStats,
   deckWarnings,
   exportDeck,
+  isTestDeck,
   mainCount,
   sideboard,
 } from '../engine/deck'
@@ -56,12 +57,15 @@ export function DeckBuilder() {
   return <Builder deck={deck} />
 }
 
+const CUBE_CAP = 120
+
 function Builder({ deck }: { deck: Deck }) {
   const { cards, dispatch, undo, history } = useDeckStore()
   const short = useMediaQuery('(max-height: 640px)')
   const [zoom, setZoom] = useState<Card | null>(null)
   const [dragging, setDragging] = useState<Card | null>(null)
-  const [showFilters, setShowFilters] = useState(false)
+  const testDeck = isTestDeck(deck)
+  const [showFilters, setShowFilters] = useState(testDeck)
   const [showExport, setShowExport] = useState(false)
   const [query, setQuery] = useState<CardQuery>(EMPTY_QUERY)
   const justDragged = useRef(0)
@@ -76,6 +80,12 @@ function Builder({ deck }: { deck: Deck }) {
   const stats = deckStats(deck, cards)
   const count = mainCount(deck)
   const filtering = query !== EMPTY_QUERY
+  // Test decks (Milestone 7): the "sideboard" is the rest of the cube, so show only what matches the search.
+  const cubeMatches = useMemo(
+    () => (testDeck ? side.filter((c) => !filtering || matchesQuery(c, query)).sort((a, b) => a.manaValue - b.manaValue || a.name.localeCompare(b.name)) : []),
+    [testDeck, side, filtering, query],
+  )
+  const cubeShown = cubeMatches.slice(0, CUBE_CAP)
   const canUndo = (history[deck.id]?.length ?? 0) > 0
   const move = (num: string, to: DeckZone) => dispatch(deck.id, { type: 'deck/move', num, to })
 
@@ -207,10 +217,20 @@ function Builder({ deck }: { deck: Deck }) {
         </Area>
 
         {/* Sideboard */}
-        <Area id="side" testId="side-area" className="flex-[9_1_0%] border-t border-slate-800">
-          <h2 className="shrink-0 px-2 pt-1 text-sm font-semibold text-slate-200">Sideboard ({side.length})</h2>
-          <Columns list={side} width={cardWidth} onZoom={onCardClick} locked={deck.locked} dim={(c) => filtering && !matchesQuery(c, query)} bad={() => false} />
-        </Area>
+        {testDeck ? (
+          <Area id="side" testId="side-area" className="flex-[9_1_0%] border-t border-slate-800">
+            <h2 data-testid="cube-heading" className="shrink-0 px-2 pt-1 text-sm font-semibold text-slate-200">
+              Cube ({cubeMatches.length} {filtering ? 'matching' : 'cards'}
+              {cubeMatches.length > CUBE_CAP ? `, showing ${CUBE_CAP}: refine your search` : ''})
+            </h2>
+            <Columns list={cubeShown} width={cardWidth} onZoom={onCardClick} locked={deck.locked} dim={() => false} bad={() => false} />
+          </Area>
+        ) : (
+          <Area id="side" testId="side-area" className="flex-[9_1_0%] border-t border-slate-800">
+            <h2 className="shrink-0 px-2 pt-1 text-sm font-semibold text-slate-200">Sideboard ({side.length})</h2>
+            <Columns list={side} width={cardWidth} onZoom={onCardClick} locked={deck.locked} dim={(c) => filtering && !matchesQuery(c, query)} bad={() => false} />
+          </Area>
+        )}
       </main>
 
       <DragOverlay dropAnimation={null}>

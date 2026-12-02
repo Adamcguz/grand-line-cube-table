@@ -6,6 +6,8 @@ import {
   companionRule,
   costPips,
   createDeck,
+  createTestDeck,
+  isTestDeck,
   deckFromParsed,
   deckProblems,
   deckReducer,
@@ -210,5 +212,25 @@ describe('text export and import', () => {
     expect(p.basics.U).toBe(8)
     expect(p.side).toEqual([pappag.num])
     expect(p.unknown).toEqual(['1 Not A Real Card'])
+  })
+})
+
+describe('test decks from the whole cube (Milestone 7)', () => {
+  it('every cube card is available once; the usual checks apply; export leaves out the rest of the cube', () => {
+    let d = createTestDeck({ id: 't', name: 'Test', owner: 'Adam', cards: cards.map((c) => c.num) })
+    expect(isTestDeck(d)).toBe(true)
+    expect(sideboard(d)).toHaveLength(540)
+    expect(deckProblems(d, index).some((p) => /40/.test(p.message))).toBe(true)
+    const picks = lowPerms.slice(0, 23).map((c) => c.num)
+    for (const num of picks) d = deckReducer(d, { type: 'deck/move', num, to: 'main' }, index)
+    d = deckReducer(d, { type: 'deck/move', num: picks[0]!, to: 'main' }, index) // already in: still one copy
+    expect(d.main.filter((n) => n === picks[0])).toHaveLength(1)
+    d = deckReducer(d, { type: 'deck/setBasic', color: 'R', count: 17 }, index)
+    expect(mainCount(d)).toBe(40)
+    expect(deckProblems(d, index)).toEqual([])
+    expect(sideboard(d)).toHaveLength(540 - 23)
+    expect(exportDeck(d, index)).not.toMatch(/Sideboard/)
+    d = deckReducer(d, { type: 'deck/lock' }, index)
+    expect(d.locked).toBe(true)
   })
 })

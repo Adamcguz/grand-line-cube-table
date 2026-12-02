@@ -27,6 +27,7 @@ async function start(page: Page, deck: string[]) {
   await importAndLock(page, 'Adam', 'Cube test', list)
   await importAndLock(page, 'Claude', 'Cube test', list)
   await page.goto('./#/play/new')
+  await page.getByTestId('setup-handoffs').uncheck() // these specs drive the stack and combat by hand
   await page.getByRole('button', { name: 'Start match' }).click()
   await ready(page)
   await page.getByRole('button', { name: 'Play first' }).click()

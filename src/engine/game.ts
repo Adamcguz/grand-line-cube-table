@@ -81,6 +81,11 @@ export interface CardInstance {
   copyOf?: { num?: string; spec?: TokenSpec; basic?: ColorLetter }
   /** Keywords gained for as long as it stays on the battlefield ("except it has haste"). */
   extraKeywords?: string[]
+  // ----- Milestone 7 -----
+  /** The turn it came under its controller's control (summoning sickness). */
+  sinceTurn?: number
+  /** Order on the stack (higher = later = resolves first). */
+  stackSeq?: number
 }
 
 /** An emblem: a player's lasting effect from a planeswalker (its script's `emblem`). */
@@ -202,7 +207,12 @@ export interface GameState {
   holder: P
   screen: 'pass' | 'table'
   passReason: string
-  response: { asker: P } | null
+  /**
+   * A response window: the computer is with the other player so they may respond.
+   * `reason` 'spell': a spell was cast (Pass resolves the top of the stack); 'ask': "Ask for a response".
+   * `returnTo`: who gets the computer back when the stack is empty.
+   */
+  response: { asker: P; reason?: 'spell' | 'ask'; returnTo?: P } | null
   privateView: PrivateView | null
   /** Who gets the computer back when a private view closes. */
   returnTo: P | null
@@ -227,6 +237,17 @@ export interface GameState {
   feed?: string[]
   // ----- Milestone 6 -----
   emblems?: Emblem[]
+  // ----- Milestone 7 -----
+  /** Combat steps: the defender declares blockers, then the attacker deals damage. */
+  combatStep?: 'blocks' | 'damage' | 'done' | null
+  /** Hand the computer over automatically for responses and blocks (on unless false). */
+  autoHandoffs?: boolean
+  /** Counter for `stackSeq`. */
+  stackCounter?: number
+  /** After the current action settles, open a response window for this caster's spell. */
+  windowFor?: P | null
+  /** After the current action settles, continue the stack (resolve chain) and then return here. */
+  chainReturn?: P | null
 }
 
 export type CardIndex = Record<string, Card>
@@ -310,9 +331,11 @@ function makeInstance(state: GameState, base: Partial<CardInstance> & { owner: P
     playableThisTurn: false,
     note: '',
     upkeepReminder: '',
+    sinceTurn: state.turn,
     ...base,
   }
   c.row = base.row ?? defaultRow(c, cards)
+  if (c.zone === 'stack') c.stackSeq = state.stackCounter = (state.stackCounter ?? 0) + 1
   return c
 }
 
@@ -398,6 +421,20 @@ function pname(s: Draft, p: P) {
   return s.players[p].name
 }
 
+/** Everything on the stack, oldest first (the last one resolves first). */
+export function stackOrder(s: GameState): string[] {
+  return [...s.players[0].zones.stack, ...s.players[1].zones.stack].sort((a, b) => (s.cards[a]?.stackSeq ?? 0) - (s.cards[b]?.stackSeq ?? 0))
+}
+
+/** Who holds the computer during the current turn (Uranus: the controlling player). */
+export function turnHolder(s: GameState): P {
+  const cnt = s.controlNextTurn
+  return cnt?.active && cnt.controlled === s.active ? cnt.controller : s.active
+}
+
+/** Automatic hand-offs for responses and blocks are on (never in Practice). */
+export const handoffsOn = (s: GameState) => !s.solo && s.autoHandoffs !== false
+
 function setHolder(s: Draft, p: P, reason: string) {
   if (s.solo) {
     s.holder = 0
@@ -469,7 +506,9 @@ function moveCard(
   c.zone = to
   c.faceDown = !!opts.faceDown
   if (to === 'battlefield') {
+    if (opts.controller !== undefined && opts.controller !== c.controller) c.sinceTurn = s.turn
     if (opts.controller !== undefined) c.controller = opts.controller
+    if (from !== 'battlefield') c.sinceTurn = s.turn
     c.row = opts.row ?? (from === 'battlefield' ? c.row : defaultRow(c, cards))
   }
   // A permanent spell's targets stay with it on the battlefield (an Aura's enchanted card).
@@ -481,6 +520,7 @@ function moveCard(
   if (to === 'battlefield' && from !== 'battlefield') s.events.push({ type: 'enters', iid, from, controller: c.controller })
   if (to === 'graveyard' && from !== 'graveyard') s.events.push({ type: 'toGraveyard', iid, from })
   if (to === 'stack' && from !== 'stack') {
+    c.stackSeq = s.stackCounter = (s.stackCounter ?? 0) + 1
     c.castFrom = from
     s.events.push({ type: 'cast', iid, from, controller: c.controller })
   }
@@ -568,6 +608,7 @@ function enterPhase(s: Draft, cards: CardIndex, phase: Phase) {
     else if (drawCards(s, cards, s.active, 1, true)) log(s, `${pname(s, s.active)} drew a card`)
   }
   if (phase !== 'combat' && phase !== 'main2' && phase !== 'end') s.combat = { attacks: [], blocks: [] }
+  s.combatStep = null
 }
 
 function startTurn(s: Draft, cards: CardIndex, p: P) {
@@ -703,6 +744,48 @@ export function gameReducer(state: GameState, action: GameAction, cards: CardInd
       setHolder(s, asker, `Back to ${pname(s, asker)}`)
       return s
     }
+    case 'game/toggleAutoHandoffs': {
+      s.autoHandoffs = s.autoHandoffs === false
+      log(s, s.autoHandoffs ? 'Automatic hand-offs on' : 'Automatic hand-offs off')
+      return s
+    }
+    case 'game/declareAttackers': {
+      const attackers = action.attacks.filter((a) => s.cards[a.iid]?.zone === 'battlefield')
+      if (!attackers.length) {
+        log(s, `${pname(s, s.active)} doesn't attack`)
+        s.combatStep = 'done'
+        return s
+      }
+      s.combat.blocks = []
+      s.combat.attacks = []
+      const names: string[] = []
+      for (const a of attackers) {
+        const c = s.cards[a.iid]!
+        s.combat.attacks.push({ iid: c.iid, target: a.target })
+        if (!a.noTap) c.tapped = true
+        names.push(`${instanceName(c, cards)}${a.target === 'player' ? '' : ` → ${name(a.target)}`}`)
+        ;(s.events ??= []).push({ type: 'attacks', iid: c.iid, controller: c.controller, target: a.target })
+      }
+      log(s, `${pname(s, s.active)} attacks with ${names.join(', ')}`)
+      s.combatStep = 'blocks'
+      if (handoffsOn(s)) setHolder(s, other(s.active), `${pname(s, s.active)} attacks — declare blockers`)
+      return s
+    }
+    case 'game/declareBlockers': {
+      s.combat.blocks = []
+      for (const b of action.blocks) {
+        const c = s.cards[b.iid]
+        const a = s.cards[b.blocking]
+        if (!c || !a || c.zone !== 'battlefield') continue
+        s.combat.blocks.push({ iid: c.iid, blocking: a.iid })
+        log(s, `${instanceName(c, cards)} blocks ${instanceName(a, cards)}`)
+        ;(s.events ??= []).push({ type: 'blocks', iid: c.iid, blocking: a.iid, controller: c.controller })
+      }
+      if (!s.combat.blocks.length) log(s, `${pname(s, other(s.active))} doesn't block`)
+      s.combatStep = 'damage'
+      if (handoffsOn(s)) setHolder(s, turnHolder(s), `Blockers declared — combat damage`)
+      return s
+    }
     case 'game/toggleTableView': {
       s.tableView = !s.tableView
       log(s, s.tableView ? 'Table view on (both hands hidden)' : 'Table view off')
@@ -801,6 +884,7 @@ export function gameReducer(state: GameState, action: GameAction, cards: CardInd
       if (!c || c.zone !== 'battlefield' || c.controller === action.to) return state
       removeFromZone(s, c)
       c.controller = action.to
+      c.sinceTurn = s.turn
       s.players[action.to].zones.battlefield.push(c.iid)
       log(s, `${pname(s, action.to)} gained control of ${instanceName(c, cards)}`)
       return s

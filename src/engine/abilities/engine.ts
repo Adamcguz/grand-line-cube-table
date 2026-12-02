@@ -14,7 +14,9 @@ import {
   type Pending,
   type Zone,
   gameReducer,
+  handoffsOn,
   instanceName,
+  stackOrder,
   internals,
   other,
 } from '../game'
@@ -531,7 +533,66 @@ export function lethalCreatures(state: GameState, cards: Cards): string[] {
 
 const WHILE_PENDING = new Set(['game/answer', 'game/skipTrigger', 'game/ready', 'game/concede'])
 
+/**
+ * The table reducer with card abilities (wraps `gameReducer`), plus the automatic hand-offs of
+ * Milestone 7: casting a spell opens a response window for the other player; their Pass resolves
+ * the top of the stack and the window moves on until the stack is empty.
+ */
 export function playReducer(state: GameState, action: GameAction, cards: Cards): GameState {
+  // Pass in a spell's response window: resolve the top of the stack, then carry on.
+  if (action.type === 'game/responseDone' && state.response?.reason === 'spell') {
+    if (state.pending || state.screen === 'pass') return state
+    const back = state.response.returnTo ?? state.response.asker
+    let s = clone(state)
+    s.events = []
+    s.response = null
+    log(s, `${s.players[s.holder].name} passes`)
+    s.chainReturn = back
+    const top = stackOrder(s).at(-1)
+    if (top) s = playCore(s, { type: 'game/resolve', iid: top }, cards)
+    return afterAction(s)
+  }
+  const next = playCore(state, action, cards)
+  if (next === state) return state
+  // A spell just went on the stack (cast from the menu, a drag or a cast option): open a window.
+  if ((action.type === 'game/cast' || action.type === 'game/activate') && state.cards[action.iid]?.zone !== 'stack' && next.cards[action.iid]?.zone === 'stack') {
+    next.windowFor = state.holder
+    // Its target questions replay from the saved base state: the window opens after them.
+    if (next.pending) next.pending.base.windowFor = state.holder
+  }
+  if (action.type === 'game/combatDamage') next.combatStep = 'done'
+  return afterAction(next)
+}
+
+/** After an action settles (no question waiting): open a response window or continue the stack. */
+function afterAction(s: GameState): GameState {
+  if (s.pending) return s
+  if (s.windowFor != null) {
+    const caster = s.windowFor
+    s.windowFor = null
+    const top = stackOrder(s).at(-1)
+    if (!handoffsOn(s) || !top) return s
+    const back = s.response?.returnTo ?? s.chainReturn ?? caster
+    s.chainReturn = null
+    s.response = { asker: caster, reason: 'spell', returnTo: back }
+    setHolder(s, other(caster), `${s.players[caster].name} cast a spell — respond?`)
+    return s
+  }
+  if (s.chainReturn != null) {
+    const back = s.chainReturn
+    s.chainReturn = null
+    const top = stackOrder(s).at(-1)
+    if (top && handoffsOn(s)) {
+      const owner = s.cards[top]!.controller
+      s.response = { asker: owner, reason: 'spell', returnTo: back }
+      setHolder(s, other(owner), 'A spell is still on the stack — respond?')
+    } else if (!s.solo) setHolder(s, back, `Back to ${s.players[back].name}`)
+  }
+  return s
+}
+
+
+function playCore(state: GameState, action: GameAction, cards: Cards): GameState {
   if (state.pending && !WHILE_PENDING.has(action.type)) return state
   switch (action.type) {
     case 'game/answer': {
@@ -647,3 +708,65 @@ export function playReducer(state: GameState, action: GameAction, cards: Cards):
 }
 
 export type { Zone }
+
+/** Summoning sick: it came under its controller's control this turn and has no haste. */
+export function summoningSick(state: GameState, iid: string, cards: Cards): boolean {
+  const c = state.cards[iid]
+  if (!c || c.zone !== 'battlefield') return false
+  return c.sinceTurn === state.turn && !derived(state, iid, cards).keywords.includes('haste')
+}
+
+/** May attack now: an untapped creature of the active player, not summoning sick, without defender or "can't attack". */
+export function canAttack(state: GameState, iid: string, cards: Cards): boolean {
+  const c = state.cards[iid]
+  if (!c || c.zone !== 'battlefield' || c.tapped || c.controller !== state.active) return false
+  const d = derived(state, iid, cards)
+  if (!d.isCreature || d.keywords.some((k) => k === 'defender' || k.startsWith("can't attack"))) return false
+  return !summoningSick(state, iid, cards)
+}
+
+/** May block: an untapped creature of the defending player without "can't block". (Flying/reach are hints, not enforced.) */
+export function canBlock(state: GameState, iid: string, cards: Cards): boolean {
+  const c = state.cards[iid]
+  if (!c || c.zone !== 'battlefield' || c.tapped || c.controller === state.active) return false
+  const d = derived(state, iid, cards)
+  return d.isCreature && !d.keywords.some((k) => k === "can't block")
+}
+
+/**
+ * Cards in `p`'s hand they could cast right now at instant speed (instants and flash) with
+ * their untapped mana sources — a hint on the response screen, shown only to them.
+ */
+export function castableNow(state: GameState, p: P, cards: Cards): string[] {
+  const sources = state.players[p].zones.battlefield.filter((i) => {
+    const c = state.cards[i]
+    return c && !c.tapped && (c.basic || abilitiesFor(c, cards, state).some((a) => a.id.startsWith('mana')))
+  })
+  const colorsOf = (i: string): string => {
+    const c = state.cards[i]!
+    if (c.basic) return c.basic
+    const text = cardText(c, cards)
+    const t = cardType(c, cards)
+    let out = ''
+    for (const [k, w] of [['W', 'Plains'], ['U', 'Island'], ['B', 'Swamp'], ['R', 'Mountain'], ['G', 'Forest']] as const) if (text.includes(`{${k}}`) || t.includes(w)) out += k
+    if (/any color/.test(text)) out = 'WUBRG'
+    return out
+  }
+  const pools = sources.map(colorsOf)
+  return state.players[p].zones.hand.filter((i) => {
+    const c = state.cards[i]
+    const card = c?.num ? cards[c.num] : undefined
+    if (!card) return false
+    const instant = /\bInstant\b/.test(card.type) || /(^|\.\s|,\s)Flash\b/.test(card.text)
+    if (!instant || card.manaValue > sources.length) return false
+    // Each colored pip needs a different source that makes that color.
+    const pips = (card.cost.match(/\{([WUBRG])\}/g) ?? []).map((m) => m[1]!)
+    const used = new Set<number>()
+    return pips.every((pip) => {
+      const k = pools.findIndex((pool, n) => !used.has(n) && pool.includes(pip))
+      if (k < 0) return false
+      used.add(k)
+      return true
+    })
+  })
+}

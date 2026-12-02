@@ -57,6 +57,7 @@ test('scripted cards work as written at the table', async ({ page }, info) => {
   await importAndLock(page, 'Adam', 'Script test', DECK)
   await importAndLock(page, 'Claude', 'Script test', DECK)
   await page.goto('./#/play/new')
+  await page.getByTestId('setup-handoffs').uncheck() // these specs drive the stack and combat by hand
   await page.getByRole('button', { name: 'Start match' }).click()
   await ready(page)
   await page.getByRole('button', { name: 'Play first' }).click()

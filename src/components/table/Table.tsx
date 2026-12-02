@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   DndContext,
   DragOverlay,
@@ -12,10 +12,11 @@ import {
   type CollisionDetection,
   type DragEndEvent,
 } from '@dnd-kit/core'
-import { type GameState, type P, PHASES, PHASE_LABEL, type Row, type Zone, other, visibleTo } from '../../engine/game'
+import { type GameState, type P, PHASES, PHASE_LABEL, type Row, type Zone, instanceName, instanceType, other, stackOrder, turnHolder, visibleTo } from '../../engine/game'
 import { useGameStore } from '../../store/useGameStore'
 import { useMediaQuery } from '../../hooks/useMediaQuery'
-import { CardBack, CardView, InstanceFace } from './CardView'
+import { CardBack, CardView, type Highlight, InstanceFace } from './CardView'
+import { CombatBar, useCombat } from './CombatBar'
 import { CombatDamageSheet, DeathsBanner, DecisionPrompt, PendingBanner, TriggerFeed } from './AbilityUI'
 import {
   type ArrangeMode,
@@ -69,6 +70,27 @@ export function Table({ game }: { game: GameState }) {
   const [attaching, setAttaching] = useState<string | null>(null)
   const [dragging, setDragging] = useState<string | null>(null)
 
+  const cardIndex = useGameStore((s) => s.cards)
+  const combat = useCombat(game, viewer)
+  const isSpell = (iid: string) => /\b(Instant|Sorcery)\b/.test(game.cards[iid] ? instanceType(game.cards[iid]!, cardIndex) : '')
+  const isLand = (iid: string) => /\bLand\b/.test(game.cards[iid] ? instanceType(game.cards[iid]!, cardIndex) : '')
+  /** Double-click in hand: lands are played, spells are cast (with their prompts). */
+  const playFromHand = (iid: string) => {
+    if (game.cards[iid]?.zone !== 'hand') return
+    if (isLand(iid)) dispatch({ type: 'game/move', iid, to: 'battlefield' })
+    else dispatch({ type: 'game/cast', iid })
+  }
+
+  // The combat damage sheet opens by itself once blockers are declared.
+  const damageKey = game.combatStep === 'damage' && viewer === turnHolder(game) && game.screen === 'table' && !game.pending ? `${game.turn}:${game.combat.attacks.length}` : ''
+  const openedDamage = useRef('')
+  useEffect(() => {
+    if (damageKey && openedDamage.current !== damageKey) {
+      openedDamage.current = damageKey
+      setOverlay({ kind: 'damage' })
+    }
+  }, [damageKey])
+
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } }),
@@ -89,6 +111,8 @@ export function Table({ game }: { game: GameState }) {
     const target = Number(pStr) as P
     const c = game.cards[iid]
     if (!c) return
+    // From hand, the stack casts a spell; so does the battlefield for an instant or sorcery.
+    if (c.zone === 'hand' && (zone === 'stack' || (zone === 'battlefield' && isSpell(iid)))) return dispatch({ type: 'game/cast', iid })
     if (zone === 'stack') return dispatch({ type: 'game/move', iid, to: 'stack' })
     if (zone === 'battlefield') {
       const row = extra === 'lands' || extra === 'main' ? (extra as Row) : undefined
@@ -105,6 +129,7 @@ export function Table({ game }: { game: GameState }) {
 
   // Attach mode: the next card tapped becomes the host.
   const onCardZoom = (iid: string) => {
+    if (!attaching && combat.tap(iid)) return
     if (attaching) {
       if (iid !== attaching) dispatch({ type: 'game/attach', iid: attaching, to: iid })
       setAttaching(null)
@@ -117,7 +142,8 @@ export function Table({ game }: { game: GameState }) {
     if (c?.zone === 'battlefield') dispatch({ type: c.tapped ? 'game/untap' : 'game/tap', iid })
   }
 
-  const cardProps = { game, viewer, onZoom: onCardZoom, onMenu: setMenu }
+  const cardProps: CardProps = { game, viewer, onZoom: onCardZoom, onMenu: setMenu, highlightOf: combat.highlight }
+  const top = stackOrder(game).at(-1)
   const pv = game.privateView
   const showTopLook = pv?.kind === 'topLook' && pv.viewer === viewer
   const showHandReveal = pv?.kind === 'hand' && pv.viewer === viewer
@@ -135,7 +161,15 @@ export function Table({ game }: { game: GameState }) {
         {/* Opponent */}
         {!game.solo && (
           <>
-            <PlayerBar game={game} player={opp} viewer={viewer} onZone={(zone) => setOverlay({ kind: 'zone', player: opp, zone })} short={short} />
+            <PlayerBar
+              game={game}
+              player={opp}
+              viewer={viewer}
+              onZone={(zone) => setOverlay({ kind: 'zone', player: opp, zone })}
+              short={short}
+              onName={combat.tapPlayer}
+              target={combat.mode === 'attack' && !!combat.selected}
+            />
             <section aria-label={`${game.players[opp].name}'s battlefield`} className={`flex min-h-0 ${short ? 'flex-[8_1_0%]' : 'flex-[10_1_0%]'} flex-col border-b border-slate-800/80`}>
               {short ? (
                 <BattleRow game={game} player={opp} row="all" props={cardProps} onDouble={toggleTap} />
@@ -173,7 +207,8 @@ export function Table({ game }: { game: GameState }) {
           )}
         </section>
         <PlayerBar game={game} player={viewer} viewer={viewer} onZone={(zone) => setOverlay(zone === 'library' ? { kind: 'library' } : { kind: 'zone', player: viewer, zone })} short={short} mine />
-        <HandStrip game={game} player={viewer} props={cardProps} short={short} />
+        <HandStrip game={game} player={viewer} props={cardProps} short={short} onDouble={playFromHand} />
+        <CombatBar game={game} combat={combat} short={short} />
 
         {attaching && (
           <div className="absolute inset-x-0 top-1/2 z-30 mx-auto w-fit -translate-y-1/2 rounded-xl bg-amber-400 px-4 py-2 font-semibold text-slate-950 shadow-xl">
@@ -191,7 +226,7 @@ export function Table({ game }: { game: GameState }) {
             </button>
           </div>
         )}
-        {game.response && game.holder !== game.response.asker && (
+        {game.response && game.holder !== game.response.asker && game.response.reason !== 'spell' && (
           <div data-testid="response-banner" className="absolute inset-x-0 top-12 z-30 mx-auto flex w-fit items-center gap-2 rounded-xl bg-sky-900/95 px-4 py-2 text-slate-100 shadow-xl">
             {game.players[game.response.asker].name} asked for a response.
             <button type="button" className={`${btn} bg-amber-400 text-slate-950`} onClick={() => dispatch({ type: 'game/responseDone' })}>
@@ -199,7 +234,18 @@ export function Table({ game }: { game: GameState }) {
             </button>
           </div>
         )}
-        <CombatLayer game={game} />
+        {game.response?.reason === 'spell' && game.holder !== game.response.asker && !game.pending && top && (
+          <div data-testid="respond-banner" className="absolute inset-x-2 top-12 z-30 mx-auto flex max-w-xl flex-wrap items-center gap-2 rounded-xl bg-sky-900/95 px-4 py-2 text-slate-100 shadow-xl">
+            <span className="min-w-0 flex-1">
+              {game.players[game.response.asker].name} cast <b>{game.cards[top] ? instanceName(game.cards[top]!, cardIndex) : 'a spell'}</b>. Respond with an instant, or pass to let it resolve.
+              {combat.hints.size > 0 && <span className="block text-xs text-emerald-300">Cards you could cast now are outlined in green.</span>}
+            </span>
+            <button type="button" data-testid="respond-pass" className={`${btn} bg-amber-400 text-slate-950`} onClick={() => dispatch({ type: 'game/responseDone' })}>
+              Pass — let it resolve
+            </button>
+          </div>
+        )}
+        <CombatLayer game={game} planned={combat.mode ? combat.planned : null} />
         <TriggerFeed game={game} />
         <PendingBanner game={game} />
         <DeathsBanner game={game} />
@@ -248,6 +294,7 @@ interface CardProps {
   viewer: P
   onZoom: (iid: string) => void
   onMenu: (iid: string) => void
+  highlightOf?: (iid: string) => Highlight
 }
 
 function Drop({ id, className, children, label }: { id: string; className: string; children: ReactNode; label?: string }) {
@@ -274,7 +321,7 @@ function BattleRow({ game, player, row, props, onDouble, draggable }: { game: Ga
         const attachments = all.filter((a) => a.attachedTo === c.iid)
         return (
           <div key={c.iid} className={`flex h-full shrink-0 ${i === firstMain && firstMain > 0 ? 'ml-2 border-l-2 border-slate-700 pl-2' : ''}`}>
-            <CardView {...props} iid={c.iid} draggable={draggable || c.controller === props.viewer} onDoubleClick={onDouble} className="z-10 h-full" />
+            <CardView {...props} iid={c.iid} highlight={props.highlightOf?.(c.iid)} draggable={draggable || c.controller === props.viewer} onDoubleClick={onDouble} className="z-10 h-full" />
             {attachments.map((a) => (
               <CardView key={a.iid} {...props} iid={a.iid} draggable={draggable || a.controller === props.viewer} onDoubleClick={onDouble} className="-ml-[12%] h-[82%] self-end opacity-95" />
             ))}
@@ -285,13 +332,13 @@ function BattleRow({ game, player, row, props, onDouble, draggable }: { game: Ga
   )
 }
 
-function HandStrip({ game, player, props, short }: { game: GameState; player: P; props: CardProps; short: boolean }) {
+function HandStrip({ game, player, props, short, onDouble }: { game: GameState; player: P; props: CardProps; short: boolean; onDouble: (iid: string) => void }) {
   const hand = game.players[player].zones.hand
   return (
     <Drop id={`${player}:hand`} label="Your hand" className={`flex min-h-0 ${short ? 'flex-[8_1_0%]' : 'flex-[7_1_0%]'} items-stretch gap-1 overflow-x-auto overflow-y-hidden border-t border-slate-800 bg-slate-900/70 px-2 py-1`}>
       <div data-testid="my-hand" className="contents">
         {hand.map((iid) => (
-          <CardView key={iid} {...props} iid={iid} draggable className="h-full" />
+          <CardView key={iid} {...props} iid={iid} highlight={props.highlightOf?.(iid)} onDoubleClick={onDouble} draggable className="h-full" />
         ))}
       </div>
       {hand.length === 0 && <span className="self-center text-xs text-slate-600">Your hand is empty</span>}
@@ -308,7 +355,25 @@ function ZoneButton({ id, label, count, onClick, testId }: { id: string; label: 
   )
 }
 
-function PlayerBar({ game, player, viewer, onZone, short, mine }: { game: GameState; player: P; viewer: P; onZone: (z: Zone) => void; short: boolean; mine?: boolean }) {
+function PlayerBar({
+  game,
+  player,
+  viewer,
+  onZone,
+  short,
+  mine,
+  onName,
+  target,
+}: {
+  game: GameState
+  player: P
+  viewer: P
+  onZone: (z: Zone) => void
+  short: boolean
+  mine?: boolean
+  onName?: () => void
+  target?: boolean
+}) {
   const { dispatch } = useGameStore()
   const pl = game.players[player]
   const z = pl.zones
@@ -317,10 +382,16 @@ function PlayerBar({ game, player, viewer, onZone, short, mine }: { game: GameSt
   const ab = (shortLabel: string, longLabel: string) => (short ? shortLabel : longLabel)
   return (
     <div data-testid={mine ? 'my-bar' : 'opp-bar'} className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-slate-800 bg-slate-900 px-2 py-0.5">
-      <span data-player-target={player} className={`shrink-0 rounded-lg px-2 py-1 font-semibold ${active ? 'bg-amber-400 text-slate-950' : 'text-amber-200'}`}>
+      <button
+        type="button"
+        data-player-target={player}
+        data-target={target || undefined}
+        onClick={onName}
+        className={`min-h-11 shrink-0 rounded-lg px-2 py-1 font-semibold ${active ? 'bg-amber-400 text-slate-950' : 'text-amber-200'} ${target ? 'ring-4 ring-violet-400' : ''}`}
+      >
         {active ? '▶ ' : ''}
         {pl.name}
-      </span>
+      </button>
       <div className="flex shrink-0 items-center gap-0.5" aria-label={`${pl.name} life`}>
         <button type="button" className={lifeBtn} onClick={() => dispatch({ type: 'game/life', player, delta: -5 })}>
           −5
@@ -408,7 +479,7 @@ function CenterBar({
   props: CardProps
 }) {
   const { dispatch } = useGameStore()
-  const stack = [...game.players[0].zones.stack, ...game.players[1].zones.stack]
+  const stack = stackOrder(game)
   const extra = game.extraTurns.map((p) => game.players[p].name).join(', ')
   return (
     <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-y border-slate-800 bg-slate-900/90 px-2 py-0.5">
@@ -483,10 +554,11 @@ function CenterBar({
 }
 
 /** Attack and block arrows, measured from the cards on screen. */
-function CombatLayer({ game }: { game: GameState }) {
+function CombatLayer({ game, planned }: { game: GameState; planned: { attacks: { iid: string; target: string }[]; blocks: { iid: string; blocking: string }[] } | null }) {
   const [lines, setLines] = useState<{ x1: number; y1: number; x2: number; y2: number; block: boolean }[]>([])
-  const { attacks, blocks } = game.combat
-  const key = JSON.stringify(game.combat) + game.holder
+  const attacks = planned?.attacks.length ? planned.attacks : game.combat.attacks
+  const blocks = planned?.blocks.length ? planned.blocks : game.combat.blocks
+  const key = JSON.stringify({ attacks, blocks }) + game.holder
   useLayoutEffect(() => {
     if (!attacks.length && !blocks.length) {
       setLines([])

@@ -21,6 +21,8 @@ export function table(cards: Cards): GameState {
   s.screen = 'table'
   s.players[0].kept = true
   s.players[1].kept = true
+  // Card tests check what cards do; the hand-off flow has its own tests (flow.test.ts).
+  s.autoHandoffs = false
   return s
 }
 

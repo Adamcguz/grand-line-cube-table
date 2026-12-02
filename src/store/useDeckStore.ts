@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { DeckAction } from '../engine/actions'
 import type { Card } from '../engine/cards'
-import { type CardIndex, type Deck, createDeck, deckFromParsed, deckReducer, parseDeckText } from '../engine/deck'
+import { type CardIndex, type Deck, createDeck, createTestDeck, deckFromParsed, deckReducer, parseDeckText } from '../engine/deck'
 import type { DraftState } from '../engine/draft'
 import { deleteDeck, loadDecks, saveDeck } from '../db'
 
@@ -24,6 +24,8 @@ interface DeckStore {
   /** One deck per human in the draft; running it twice doesn't make duplicates. Returns the deck ids. */
   createFromDraft: (draft: DraftState) => string[]
   importDeck: (text: string, owner: string, name: string) => { id: string | null; unknown: string[] }
+  /** A deck built from the whole cube (Milestone 7). Returns its id. */
+  createTest: (owner: string, name: string) => string
   remove: (id: string) => void
 }
 
@@ -78,7 +80,7 @@ export const useDeckStore = create<DeckStore>((set, get) => {
       draft.seats.forEach((seat, i) => {
         if (seat.kind !== 'human') return
         const existing = get().entries.find(
-          (e) => e.deck.source !== 'import' && e.deck.source.draftId === draft.id && e.deck.source.seat === i,
+          (e) => typeof e.deck.source === 'object' && e.deck.source.draftId === draft.id && e.deck.source.seat === i,
         )
         if (existing) {
           ids.push(existing.deck.id)
@@ -95,6 +97,11 @@ export const useDeckStore = create<DeckStore>((set, get) => {
         ids.push(deck.id)
       })
       return ids
+    },
+    createTest: (owner, name) => {
+      const deck = createTestDeck({ id: newId(), name: name.trim() || 'Test deck', owner: owner.trim() || 'Player', cards: get().cardList.map((c) => c.num) })
+      put(deck)
+      return deck.id
     },
     importDeck: (text, owner, name) => {
       const parsed = parseDeckText(text, get().cardList)

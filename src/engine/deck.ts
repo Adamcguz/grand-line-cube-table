@@ -19,7 +19,7 @@ export interface Deck {
   id: string
   name: string
   owner: string
-  source: { draftId: string; seat: number } | 'import'
+  source: { draftId: string; seat: number } | 'import' | 'cube'
   /** Every non-basic card available to this deck (the drafted pool). */
   pool: string[]
   main: string[]
@@ -58,6 +58,13 @@ export function createDeck(args: {
 }
 
 /** Sideboard = pool minus main minus companion. Derived, never stored. */
+/** A test deck (Milestone 7): built from the whole cube, one copy of each card. */
+export function createTestDeck(args: { id: string; name: string; owner: string; cards: string[] }): Deck {
+  return createDeck({ id: args.id, name: args.name, owner: args.owner, source: 'cube', pool: args.cards })
+}
+
+export const isTestDeck = (deck: Deck): boolean => deck.source === 'cube'
+
 export function sideboard(deck: Deck): string[] {
   const used = new Set([...deck.main, ...(deck.companion ? [deck.companion] : [])])
   return deck.pool.filter((n) => !used.has(n))
@@ -267,7 +274,7 @@ export function exportDeck(deck: Deck, cards: CardIndex): string {
   if (deck.companion) parts.push(['Companion', line(deck.companion)].join('\n'))
   const basics = COLORS.filter((c) => deck.basics[c] > 0).map((c) => `${deck.basics[c]} ${BASIC_NAMES[c]}`)
   parts.push(['Deck', ...sorted(deck.main).map(line), ...basics].join('\n'))
-  const side = sideboard(deck)
+  const side = deck.source === 'cube' ? [] : sideboard(deck) // a test deck's "sideboard" is the rest of the cube
   if (side.length) parts.push(['Sideboard', ...sorted(side).map(line)].join('\n'))
   return parts.join('\n\n') + '\n'
 }
