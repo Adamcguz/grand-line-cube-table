@@ -180,7 +180,7 @@ test('a full Kureha vs Thriller Bark game, start to finish, then sideboarding an
     const land = g.players[me].zones.hand.find((i) => isLandInst(g, i))
     if (land) {
       if (mouse) await step(page, () => dragTo(page, card(page, land), page.locator(`[data-drop="${me}:battlefield:lands"]`)))
-      else await step(page, () => menu(page, land, 'Play to battlefield'))
+      else await step(page, () => menu(page, land, 'Put onto battlefield'))
       g = await game(page)
       expect(g.cards[land]!.zone).toBe('battlefield')
     }

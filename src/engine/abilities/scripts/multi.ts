@@ -1,28 +1,7 @@
 // Multicolor cards (Milestone 6, batch 6). `text` is the card's text when the script was written.
 
 import type { GameEvent, P } from '../../game'
-import {
-  act,
-  anyTarget,
-  attacksSelf,
-  blocksSelf,
-  combatDamagePlayerSelf,
-  creatureDies,
-  dies,
-  entersSelf,
-  etb,
-  landfall,
-  loyalty,
-  mv,
-  nakama,
-  spell,
-  tapAbility,
-  tgt,
-  trig,
-  youCast,
-  yourEndStep,
-  yourUpkeep,
-} from '../dsl'
+import { act, anyTarget, attacksSelf, blocksSelf, combatDamagePlayerSelf, creatureDies, dies, entersSelf, etb, landfall, loyalty, manaOf, mv, nakama, spell, tapAbility, tgt, trig, youCast, yourEndStep, yourUpkeep } from '../dsl'
 import type { Ability, Ctx, ReadCtx, Script } from '../types'
 import { cardType, counterIt, divideDamage, freeze, isCreatureCard, isInstantOrSorcery, nonlandPerm, pickTargets, pname, putFromHand, stackSpells, tok } from './common'
 
@@ -228,7 +207,8 @@ export const multiScripts: Script[] = [
   {
     num: '377', // Donquixote Rosinante, Silent Guardian
     text: "Flash. Nagi Nagi — Your opponents can't cast spells during your turn. Spells your opponents cast cost {1} more as long as you control another legendary creature.",
-    reminders: ["Your opponents can't cast spells during your turn", 'Spells your opponents cast cost {1} more while you control another legendary creature'],
+    reminders: ["Your opponents can't cast spells during your turn"],
+    costMod: (_spell, caster, x) => (caster !== x.me && x.creatures(x.me).some((i) => i !== x.self && /\bLegendary\b/.test(x.derived(i).types)) ? 1 : 0),
   },
   {
     num: '378', // Dr. Hiriluk
@@ -567,7 +547,7 @@ export const multiScripts: Script[] = [
       trig('storm', 'Storm: copy it for each other spell this turn', (e, x) => e.type === 'cast' && e.controller === x.me && isInstantOrSorcery(x, e.iid) && !x.turnFlag(`dragon:${x.self}`), (x) => {
         x.setTurnFlag(`dragon:${x.self}`)
         const sp = x.event?.type === 'cast' ? x.event.iid : ''
-        const n = Math.max(0, x.turnFlag(`cast:${x.me}`) - 1)
+        const n = Math.max(0, x.turnFlag('cast:all') - 1)
         for (let i = 0; i < n; i++) x.copySpell(sp)
         x.log(`Storm: ${n} cop${n === 1 ? 'y' : 'ies'} of ${x.name(sp)}`)
       }),
@@ -623,8 +603,10 @@ export const multiScripts: Script[] = [
     abilities: [
       act('mana', 'Add X mana in {U} and/or {R} (X = her power)', '{0}, only during your turn, once each turn', (x) => {
         if (x.activePlayer() !== x.me) return x.log('Nami: only during your turn')
-        x.log(`${pname(x, x.me)} added ${x.derived(x.self).power} mana in {U} and/or {R}`)
-      }, { oncePerTurn: true }),
+        const n = Math.max(0, x.derived(x.self).power)
+        const u = x.number(`Nami adds ${n} mana: how much of it is {U}? (the rest is {R})`, 0, n)
+        x.addMana(x.me, [...manaOf('U', u), ...manaOf('R', n - u)])
+      }, { oncePerTurn: true, mana: "Add X mana in any combination of {U} and/or {R}, where X is Nami's power" }),
       trig('noncreature', '+1/+1 counter and 1 damage to each opponent', youCast((i, x) => !isCreatureCard(x, i)), (x) => {
         x.counters(x.self, '+1/+1', 1)
         x.damage(`player:${x.opp}`, 1)
@@ -785,7 +767,7 @@ export const multiScripts: Script[] = [
         for (const t of x.targets) if (x.inst(t)?.zone === 'battlefield' && x.destroy(t)) killed++
         x.token(x.me, tok('Zombie', 'Creature — Zombie', '2/2', '', 'B'), n + killed)
       }, (x) => {
-        const n = x.number('X', 0, 10)
+        const n = x.xPaid() ?? x.number('X', 0, 10)
         x.memo(x.self, 'x', n)
         pickTargets(x, `Destroy up to ${n} target artifacts and/or enchantments`, x.battlefield().filter((i) => cardType(x, i, 'Artifact') || cardType(x, i, 'Enchantment')), n, 0)
       }),

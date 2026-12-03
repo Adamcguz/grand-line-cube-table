@@ -1,13 +1,13 @@
 // Lands (Milestone 6, batch 8). Most lands need nothing beyond what is read from their text
 // (mana, Enters tapped, surveil, fetching, Cycling); they are listed so they count as scripted.
 
-import { tapAbility } from '../dsl'
+import { makeMana, manaOf, tapAbility } from '../dsl'
 import type { Ctx, Script } from '../types'
 import { cardType, loot, pname, tok } from './common'
 
 const sacSelf = (x: Ctx) => x.sacrifice(x.self)
 const isBasic = (x: Ctx, i: string) => !!x.inst(i)?.basic || /\bBasic\b/.test(x.card(i)?.type ?? '')
-const manaLog = (x: Ctx, what: string) => x.log(`${pname(x, x.me)} tapped ${x.name(x.self)}: added ${what}`)
+
 
 export const landScripts: Script[] = [
   { num: '495', text: "({T}: Add {R} or {W}.)" }, // Alabasta
@@ -56,8 +56,9 @@ export const landScripts: Script[] = [
     abilities: [
       tapAbility('mana', 'Tap: add {U} for each artifact you control', '{T}', (x) => {
         const n = x.battlefield(x.me).filter((i) => cardType(x, i, 'Artifact')).length
-        manaLog(x, n ? `{${'U}{'.repeat(n - 1)}U}` : 'nothing')
-      }),
+        if (n) x.addMana(x.me, manaOf('U', n))
+        else x.log(`${pname(x, x.me)} tapped Egghead Laboratory: no artifacts, no mana`)
+      }, { mana: 'Add {U} for each artifact you control' }),
     ],
   },
   { num: '507', text: "{T}: Add {C}{C}{C}. Spend this mana only on artifact spells.", reminders: ['Spend this mana only on artifact spells'] }, // Franky House
@@ -102,8 +103,9 @@ export const landScripts: Script[] = [
     abilities: [
       tapAbility('mana', 'Tap: add {G} for each creature you control', '{T}', (x) => {
         const n = x.creatures(x.me).length
-        manaLog(x, n ? `{${'G}{'.repeat(n - 1)}G}` : 'nothing')
-      }),
+        if (n) x.addMana(x.me, manaOf('G', n))
+        else x.log(`${pname(x, x.me)} tapped Treasure Tree Adam: no creatures, no mana`)
+      }, { mana: 'Add {G} for each creature you control' }),
     ],
   },
   {
@@ -111,9 +113,9 @@ export const landScripts: Script[] = [
     text: "{T}: Add {C}{C}. Wano's Flower Capital deals 2 damage to you.",
     abilities: [
       tapAbility('mana', 'Tap: add {C}{C}; it deals 2 damage to you', '{T}', (x) => {
-        manaLog(x, '{C}{C}')
+        x.addMana(x.me, ['C', 'C'])
         x.damage(`player:${x.me}`, 2)
-      }),
+      }, { mana: 'Add {C}{C}' }),
     ],
   },
   {
@@ -121,9 +123,9 @@ export const landScripts: Script[] = [
     text: "{T}: Add {C}. {T}: Add one mana of any color. Water 7 deals 1 damage to you.",
     abilities: [
       tapAbility('mana1', 'Tap: add one mana of any color; it deals 1 damage to you', '{T}', (x) => {
-        manaLog(x, 'one mana of any color')
+        makeMana(x, 'Add one mana of any color')
         x.damage(`player:${x.me}`, 1)
-      }),
+      }, { mana: 'Add one mana of any color' }),
     ],
   },
 ]

@@ -1,28 +1,8 @@
 // Red cards (Milestone 6, batch 4). `text` is the card's text when the script was written.
 
+import type { Color } from '../../mana'
 import type { GameEvent, P } from '../../game'
-import {
-  act,
-  anyTarget,
-  attacksSelf,
-  combatDamagePlayerSelf,
-  creatureDies,
-  dies,
-  diesSelf,
-  entersSelf,
-  etb,
-  loyalty,
-  mv,
-  nakama,
-  spell,
-  tapAbility,
-  tgt,
-  trig,
-  youCast,
-  yourCombat,
-  yourMain1,
-  yourUpkeep,
-} from '../dsl'
+import { act, anyTarget, attacksSelf, combatDamagePlayerSelf, creatureDies, dies, diesSelf, entersSelf, etb, loyalty, manaOf, mv, nakama, spell, tapAbility, tgt, trig, youCast, yourCombat, yourMain1, yourUpkeep } from '../dsl'
 import type { Ability, Ctx, ReadCtx, Script } from '../types'
 import {
   cardType,
@@ -64,7 +44,7 @@ export const redScripts: Script[] = [
     num: '221', // Ame no Habakiri
     text: "Flash. This costs {1} less to cast for each attacking creature you control. When this enters, attach it to target creature you control. Equipped creature gets +1/+1 and has double strike and trample. Equip {3}.",
     keywords: ['flash'],
-    reminders: ['Costs {1} less to cast for each attacking creature you control'],
+    selfCost: (x) => -x.state.combat.attacks.filter((a) => x.inst(a.iid)?.controller === x.me).length,
     statics: [{ applies: isEquipped, power: 1, toughness: 1, keywords: ['double strike', 'trample'] }],
     abilities: [
       etb('Attach to a creature you control', (x) => {
@@ -147,7 +127,7 @@ export const redScripts: Script[] = [
         (x) => {
           const t = tgt(x)
           if (!t) return
-          const n = x.number('X', 0, 20)
+          const n = x.xPaid() ?? x.number('X', 0, 20)
           const p = x.isPlayer(t) ? x.playerOf(t) : x.inst(t)!.controller
           x.damage(t, n)
           for (const c of x.creatures(p)) x.damage(c, n)
@@ -269,7 +249,7 @@ export const redScripts: Script[] = [
   {
     num: '237', // Dagama, Warlord's Giant
     text: "When Dagama enters, he deals 1 damage to each opponent. The next creature spell you cast this turn costs {1} less, and that creature enters with an additional +1/+1 counter on it. When you control three or more lands, sacrifice Dagama and create a 2/2 red Giant Warrior creature token with haste.",
-    reminders: ['The next creature spell you cast this turn costs {1} less'],
+    costMod: (spell, caster, x) => (caster === x.me && x.turnFlag(`dagama:${x.me}`) > 0 && isCreatureCard(x, spell) ? -1 : 0),
     abilities: [
       etb('1 damage to each opponent; your next creature gets a +1/+1 counter', (x) => {
         x.damage(`player:${x.opp}`, 1)
@@ -291,7 +271,7 @@ export const redScripts: Script[] = [
     text: "Entei deals X damage divided as you choose among any number of targets.",
     abilities: [
       spell('X damage divided among any number of targets', (x) => {
-        const n = x.number('X', 0, 20)
+        const n = x.xPaid() ?? x.number('X', 0, 20)
         divideDamage(x, n, pickTargets(x, 'Entei: choose targets', anyTarget(x)))
       }),
     ],
@@ -348,6 +328,7 @@ export const redScripts: Script[] = [
   {
     num: '243', // El Thor
     text: "El Thor deals X damage divided as you choose among any number of targets, where X is one plus the number of other spells you've cast this turn.",
+    preview: (x) => `X = ${1 + x.turnFlag(`cast:${x.me}`)}`,
     abilities: [
       spell('X damage divided among any number of targets (X = 1 + your other spells)', (x) => {
         const n = 1 + Math.max(0, x.turnFlag(`cast:${x.me}`) - 1)
@@ -443,7 +424,7 @@ export const redScripts: Script[] = [
     text: "Add {R}{R}. Heat Ball deals 1 damage to any target.",
     abilities: [
       spell('Add {R}{R}; 1 damage to any target', (x) => {
-        x.log(`${pname(x, x.me)} added {R}{R}`)
+        x.addMana(x.me, ['R', 'R'])
         const t = tgt(x)
         if (t) x.damage(t, 1)
       }, (x) => void x.target('Deal 1 damage to any target', anyTarget(x))),
@@ -646,8 +627,7 @@ export const redScripts: Script[] = [
     abilities: [
       spell('Two random mana; draw two', (x) => {
         const colors = ['W', 'U', 'B', 'R', 'G']
-        const picks = [x.random(colors, 1)[0], x.random(colors, 1)[0]]
-        x.log(`${pname(x, x.me)} added {${picks.join('}{')}}`)
+        x.addMana(x.me, [x.random(colors, 1)[0] as Color, x.random(colors, 1)[0] as Color])
         x.draw(x.me, 2)
       }),
     ],
@@ -674,7 +654,7 @@ export const redScripts: Script[] = [
           if (hand.length) x.log(`${pname(x, p)} discarded their hand`)
         }
         for (const p of [x.me, x.opp] as P[]) x.draw(p, 7)
-        x.log(`${pname(x, x.me)} added {C}{C}`)
+        x.addMana(x.me, ['C', 'C'])
       }),
     ],
   },
@@ -854,7 +834,7 @@ export const redScripts: Script[] = [
   {
     num: '283', // Thunder Tempo
     text: "Add {R}{R}{R}{R}{R}.",
-    abilities: [spell('Add {R}{R}{R}{R}{R}', (x) => x.log(`${pname(x, x.me)} added {R}{R}{R}{R}{R}`))],
+    abilities: [spell('Add {R}{R}{R}{R}{R}', (x) => x.addMana(x.me, manaOf('R', 5)))],
   },
   {
     num: '284', // Vista, Flower Sword

@@ -43,6 +43,7 @@ async function start(page: Page) {
   await importAndLock(page, 'Claude', 'Flow', list)
   await page.goto('./#/play/new')
   await expect(page.getByTestId('setup-handoffs')).toBeChecked()
+  await page.getByTestId('setup-enforce-mana').uncheck() // Milestone 7's flow; mana is tested in play-mana.spec.ts
   await page.getByRole('button', { name: 'Start match' }).click()
   await ready(page)
   await page.getByRole('button', { name: 'Play first' }).click()
@@ -57,7 +58,7 @@ async function start(page: Page) {
 const play = async (page: Page, p: 0 | 1, name: string) => {
   await step(page, () => tutor(page, name))
   const iid = await iidOf(page, p, 'hand', name)
-  await step(page, () => menu(page, iid, 'Play to battlefield'))
+  await step(page, () => menu(page, iid, 'Put onto battlefield'))
   return iid
 }
 
@@ -140,7 +141,7 @@ test('casting by double-click and drag; the other player may respond, and both s
   if (!red(g)) await step(page, () => tutor(page, 'Mountain'))
   g = await game(page)
   const mountain = g.players[foe].zones.hand!.find((i) => (g.cards[i] as unknown as { basic?: string }).basic === 'R')!
-  await step(page, () => menu(page, mountain, 'Play to battlefield'))
+  await step(page, () => menu(page, mountain, 'Put onto battlefield'))
   await step(page, () => tutor(page, 'Gomu Gomu no Pistol'))
   const theirs = await iidOf(page, foe, 'hand', 'Gomu Gomu no Pistol')
   await endTurn(page)
@@ -225,6 +226,15 @@ test('a test deck built from the whole cube plays in Practice', async ({ page },
   await expect(page.getByTestId('table')).toBeVisible()
   await tutor(page, 'Gomu Gomu no Pistol')
   const pistol = await iidOf(page, 0, 'hand', 'Gomu Gomu no Pistol')
+  // Mana costs are enforced in Practice too: play a Mountain and tap it for {R} first.
+  let g = await game(page)
+  if (!g.players[0].zones.hand!.some((i) => (g.cards[i] as unknown as { basic?: string }).basic === 'R')) await tutor(page, 'Mountain')
+  g = await game(page)
+  const mountain = g.players[0].zones.hand!.find((i) => (g.cards[i] as unknown as { basic?: string }).basic === 'R')!
+  await card(page, mountain).dblclick()
+  await expect.poll(async () => (await game(page)).cards[mountain]!.zone).toBe('battlefield')
+  await card(page, mountain).dblclick()
+  await expect(page.getByTestId('pool-0')).toHaveAttribute('data-pool', 'R')
   await card(page, pistol).dblclick()
   await decision(page).locator('[data-option="player:0"]').click()
   await expect(page.getByTestId('pass-screen')).toHaveCount(0)

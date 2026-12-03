@@ -527,7 +527,7 @@ export const whiteScripts: Script[] = [
           const t = tgt(x)
           if (!t) return
           const owner = x.inst(t)!.owner
-          const n = x.number('X (it goes just beneath the top X cards)', 0, x.zone(owner, 'library').length)
+          const n = x.xPaid() ?? x.number('X (it goes just beneath the top X cards)', 0, x.zone(owner, 'library').length)
           x.move(t, 'library', { position: n + 1 })
           x.log(`${name(x, t)} was put into its owner's library beneath the top ${n} cards`)
         },
@@ -707,7 +707,7 @@ export const whiteScripts: Script[] = [
   {
     num: '060', // Tashigi, Sword Collector
     text: "First strike. Equip abilities you activate cost {1} less. Whenever an Equipment enters under your control, you may attach it to Tashigi.",
-    reminders: ['Equip abilities you activate cost {1} less'],
+    abilityCostMod: (source, ability, x) => (ability === 'equip' && x.inst(source)?.controller === x.me ? -1 : 0),
     abilities: [
       trig('equipment', 'Attach the Equipment to Tashigi', (e, x) => e.type === 'enters' && e.controller === x.me && isType(x, e.iid, 'Equipment'), (x) => {
         const eq = x.event?.type === 'enters' ? x.event.iid : ''

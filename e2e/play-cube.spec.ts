@@ -28,6 +28,7 @@ async function start(page: Page, deck: string[]) {
   await importAndLock(page, 'Claude', 'Cube test', list)
   await page.goto('./#/play/new')
   await page.getByTestId('setup-handoffs').uncheck() // these specs drive the stack and combat by hand
+  await page.getByTestId('setup-enforce-mana').uncheck() // and play cards without paying for them
   await page.getByRole('button', { name: 'Start match' }).click()
   await ready(page)
   await page.getByRole('button', { name: 'Play first' }).click()
@@ -42,7 +43,7 @@ async function start(page: Page, deck: string[]) {
 const play = async (page: Page, p: 0 | 1, name: string) => {
   await step(page, () => tutor(page, name))
   const iid = await iidOf(page, p, 'hand', name)
-  await step(page, () => menu(page, iid, 'Play to battlefield'))
+  await step(page, () => menu(page, iid, 'Put onto battlefield'))
   return iid
 }
 

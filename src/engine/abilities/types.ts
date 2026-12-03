@@ -4,6 +4,7 @@
 // keep state outside the context.
 
 import type { Card } from '../cards'
+import type { Color } from '../mana'
 import type { CardInstance, GameEvent, GameState, P, Phase, TokenSpec, Zone } from '../game'
 
 export type Target = string // a card iid, or 'player:0' / 'player:1'
@@ -56,6 +57,8 @@ export interface Ctx {
   mode(prompt: string, labels: string[], decider?: P): number
   may(prompt: string, decider?: P): boolean
   number(prompt: string, min: number, max: number, decider?: P): number
+  /** Pick one of these colours of mana (one option: no question). */
+  chooseColor(prompt: string, options: Color[], decider?: P): Color
   divide(prompt: string, amount: number, targets: Target[], decider?: P): number[]
   piles(prompt: string, iids: string[], decider: P): [string[], string[]]
   arrange(prompt: string, iids: string[], dests: ('top' | 'bottom' | 'graveyard' | 'hand')[], decider?: P): { top: string[]; bottom: string[]; graveyard: string[]; hand: string[] }
@@ -78,6 +81,10 @@ export interface Ctx {
   /** `until`: it returns when that permanent leaves (to the battlefield, or to hand with `returnTo`). */
   exile(iid: string, opts?: { until?: string; faceDown?: boolean; returnTo?: 'hand' }): void
   bounce(iid: string): void
+  /** Mana into a player's pool (Milestone 8). */
+  addMana(p: P, mana: Color[]): void
+  /** The X paid when this spell was cast, if any. */
+  xPaid(iid?: string): number | undefined
   tap(iid: string): void
   untap(iid: string): void
   noUntap(iid: string): void
@@ -169,8 +176,10 @@ export interface ActivatedAbility extends AbilityBase {
   kind: 'activated'
   /** A loyalty ability: +N / −N loyalty (paid by the button). One loyalty ability per planeswalker per turn. */
   loyalty?: number | 'X'
-  /** Shown on the button, e.g. "{T}, Pay 1 life, Sacrifice this". Mana is on the honor system. */
+  /** Shown on the button, e.g. "{T}, Pay 1 life, Sacrifice this". Its mana symbols are paid from the pool (Milestone 8). */
   cost: string
+  /** A mana ability: its "Add …" phrase. Double-clicking the card uses it; auto-tap reads it. */
+  mana?: string
   /** Zone the card must be in (default battlefield). */
   zone?: Zone
   oncePerTurn?: boolean
@@ -253,6 +262,14 @@ export interface Script {
   manual?: string
   /** Abilities this card gives to other cards, by id (see `StaticAbility.grantAbilities` and `memo.grants`). */
   grants?: Record<string, Ability>
+  /** While this is on the battlefield, spells cost more or less: +N / −N generic (Milestone 8). `x.me` is its controller. */
+  costMod?: (spell: string, caster: P, x: ReadCtx) => number
+  /** This card costs more or less to cast (Ame no Habakiri, Uranus). `x.self` is the card being cast. */
+  selfCost?: (x: ReadCtx) => number
+  /** While this is on the battlefield, abilities cost more or less (Tashigi: Equip −1). */
+  abilityCostMod?: (source: string, ability: string, x: ReadCtx) => number
+  /** A short note shown on the card in hand, e.g. "+3 copies" (storm) or "X = 4". `x.self` is the card. */
+  preview?: (x: ReadCtx) => string | null
   /** A planeswalker's emblem: its text, ongoing effects and triggers (x.self is 'emblem:<id>'). */
   emblem?: { text: string; statics?: StaticAbility[]; abilities?: Ability[] }
 }

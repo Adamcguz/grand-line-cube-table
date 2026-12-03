@@ -21,13 +21,14 @@ export function PlaySetup() {
   const [bestOf, setBestOf] = useState<1 | 3>(3)
   const [free, setFree] = useState(false)
   const [handoffs, setHandoffs] = useState(true)
+  const [enforce, setEnforce] = useState(true)
   const inProgress = match && match.stage !== 'done'
 
   const start = (ids: string[]) => {
     if (inProgress && !window.confirm('Start a new match? The match in progress will be replaced.')) return
     const chosen = ids.map((id) => decks.find((d) => d.id === id)).filter((d) => !!d)
     if (!chosen.length) return
-    newMatch(chosen, bestOf, free, handoffs)
+    newMatch(chosen, bestOf, free, handoffs, enforce)
     navigate('/play')
   }
 
@@ -94,6 +95,10 @@ export function PlaySetup() {
             <label className="flex min-h-11 items-center gap-2 text-sm text-slate-300" title="After a spell or an attack, the computer goes to the other player so they can respond or block.">
               <input type="checkbox" data-testid="setup-handoffs" checked={handoffs} onChange={(e) => setHandoffs(e.target.checked)} className="size-5" />
               Automatic hand-offs
+            </label>
+            <label className="flex min-h-11 items-center gap-2 text-sm text-slate-300" title="Spells and abilities are paid from your floating mana; without enough, they can't be cast.">
+              <input type="checkbox" data-testid="setup-enforce-mana" checked={enforce} onChange={(e) => setEnforce(e.target.checked)} className="size-5" />
+              Enforce mana costs
             </label>
           </div>
           <button

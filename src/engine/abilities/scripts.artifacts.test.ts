@@ -1,4 +1,6 @@
 // Golden tests: colorless artifact cards (Milestone 6, batch 7).
+import { castCost } from './costs'
+import { formatCost } from '../mana'
 import { describe, expect, it } from 'vitest'
 import { scriptStatus, usableAbilities } from './engine'
 import { SCRIPTS } from './registry'
@@ -148,8 +150,12 @@ describe('artifacts', () => {
     expect(where(s, j)).toBe('graveyard')
   })
 
-  it('#449 #476 Kairoseki Anchor and Seastone Prison Cell: reminders', () => {
-    for (const n of ['Kairoseki Anchor', 'Seastone Prison Cell']) expect(SCRIPTS.get(N(n))!.reminders?.length).toBeGreaterThan(0)
+  it('#449 #476 Kairoseki Anchor taxes noncreature spells; Seastone Prison Cell reminders', () => {
+    const s = fresh()
+    P_(s, 'Kairoseki Anchor', 1)
+    expect(formatCost(castCost(s, P_(s, 'Gomu Gomu no Pistol', 0, 'hand'), cards))).toBe('{1}{R}')
+    expect(formatCost(castCost(s, P_(s, 'Mink Courier', 0, 'hand'), cards))).toBe(cards[N('Mink Courier')]!.cost)
+    expect(SCRIPTS.get(N('Seastone Prison Cell'))!.reminders?.length).toBeGreaterThan(0)
   })
 
   it("#450 Kikoku, Law's Blade: +2/+2, protection; hits bounce", () => {

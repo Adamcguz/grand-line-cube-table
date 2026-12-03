@@ -4,6 +4,7 @@
 
 import type { Card } from '../cards'
 import { isLand } from '../cards'
+import { type Color, emptyPool } from '../mana'
 import {
   type AbilityRun,
   type Ask,
@@ -197,6 +198,12 @@ export class CtxImpl implements Ctx {
     return Math.max(min, Math.min(max, Math.floor(n)))
   }
 
+  chooseColor(prompt: string, options: Color[], decider?: P): Color {
+    if (options.length === 1) return options[0]!
+    const c = this.answer<Color>({ kind: 'color', prompt, decider: decider ?? this.me, options })
+    return options.includes(c) ? c : options[0]!
+  }
+
   divide(prompt: string, amount: number, targets: Target[], decider?: P): number[] {
     if (targets.length === 1) return [amount]
     return this.answer<number[]>({ kind: 'divide', prompt, decider: decider ?? this.me, amount, targets })
@@ -375,6 +382,21 @@ export class CtxImpl implements Ctx {
     const owner = this.state.cards[iid]?.owner
     moveCard(this.state, this.cards, iid, 'hand')
     if (owner !== undefined) this.log(`${n} returned to ${this.pn(owner)}'s hand`)
+  }
+
+  /** Mana into a player's pool (Milestone 8). */
+  addMana(p: P, mana: Color[]) {
+    if (!mana.length) return
+    const pl = this.state.players[p]
+    pl.pool = { ...(pl.pool ?? emptyPool()) }
+    for (const c of mana) pl.pool[c] += 1
+    this.log(`${this.pn(p)} added ${mana.map((c) => `{${c}}`).join('')}${this.self && this.state.cards[this.self] ? ` (${this.name(this.self)})` : ''}`)
+  }
+
+  /** The X paid when this spell was cast, if any. */
+  xPaid(iid?: string): number | undefined {
+    const v = this.state.cards[iid ?? this.self]?.memo?.x
+    return typeof v === 'number' ? v : undefined
   }
 
   tap(iid: string) {

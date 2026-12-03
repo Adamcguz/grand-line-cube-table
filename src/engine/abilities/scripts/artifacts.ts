@@ -1,23 +1,7 @@
 // Colorless artifact cards (Milestone 6, batch 7). `text` is the card's text when the script was written.
 
 import type { GameEvent, P } from '../../game'
-import {
-  act,
-  anyTarget,
-  attacksSelf,
-  bothPlayers,
-  dies,
-  entersSelf,
-  etb,
-  loyalty,
-  mv,
-  nakama,
-  tapAbility,
-  trig,
-  youCast,
-  yourMain1,
-  yourUpkeep,
-} from '../dsl'
+import { act, anyTarget, attacksSelf, bothPlayers, dies, entersSelf, etb, loyalty, makeMana, mv, nakama, tapAbility, trig, youCast, yourMain1, yourUpkeep } from '../dsl'
 import type { Ability, Ctx, ReadCtx, Script } from '../types'
 import { cardType, counterIt, exileLater, isCreatureCard, lookTopPick, nonlandPerm, pickTargets, pname, putFromHand, tok } from './common'
 
@@ -129,7 +113,7 @@ export const artifactScripts: Script[] = [
     num: '440', // Franky Shogun
     text: "Affinity for artifacts. Trample, ward {4}. When Franky Shogun enters, destroy target nonland permanent. Whenever another artifact enters under your control, put a +1/+1 counter on Franky Shogun. It can't be blocked this turn.",
     keywords: ['trample', 'ward'],
-    reminders: ['Affinity for artifacts', 'Ward {4}'],
+    reminders: ['Ward {4}'],
     abilities: [
       etb('Destroy target nonland permanent', (x) => {
         const t = x.target('Destroy target nonland permanent', nonlandPerm(x).filter((i) => i !== x.self))
@@ -146,7 +130,7 @@ export const artifactScripts: Script[] = [
     text: "{X}, {T}: Untap X target lands. If X is 3 or more, scry 2.",
     abilities: [
       tapAbility('untap', 'Untap X lands (scry 2 if X is 3 or more)', '{X}, {T}', (x) => {
-        const n = x.number('X', 0, 10)
+        const n = x.xPaid() ?? x.number('X', 0, 10)
         const lands = pickTargets(x, `Untap up to ${n} target lands`, x.battlefield().filter((i) => x.is(i, 'Land')), n, 0)
         for (const l of lands) x.untap(l)
         if (n >= 3) x.scry(x.me, 2)
@@ -194,7 +178,8 @@ export const artifactScripts: Script[] = [
     num: '448', // Jewel of the Golden Lion
     text: "Sacrifice this, Discard your hand: Add three mana of any one color. Activate only any time you could cast an instant.",
     abilities: [
-      act('mana', 'Add three mana of any one color', 'Sacrifice this, Discard your hand', (x) => x.log(`${pname(x, x.me)} added three mana of one color`), {
+      act('mana', 'Add three mana of any one color', 'Sacrifice this, Discard your hand', (x) => makeMana(x, 'Add three mana of any one color'), {
+        mana: 'Add three mana of any one color',
         pay: (x) => {
           const hand = [...x.zone(x.me, 'hand')]
           x.sacrifice(x.self)
@@ -204,7 +189,7 @@ export const artifactScripts: Script[] = [
       }),
     ],
   },
-  { num: '449', text: "Noncreature spells cost {1} more to cast.", reminders: ['Noncreature spells cost {1} more to cast'] }, // Kairoseki Anchor
+  { num: '449', text: "Noncreature spells cost {1} more to cast.", costMod: (spell, _caster, x) => (isCreatureCard(x, spell) ? 0 : 1) }, // Kairoseki Anchor
   {
     num: '450', // Kikoku, Law's Blade
     text: "Equipped creature gets +2/+2 and has protection from red and from blue. Whenever equipped creature deals combat damage to a player, return target nonland permanent that player controls to its owner's hand. Equip {2}.",
@@ -305,7 +290,7 @@ export const artifactScripts: Script[] = [
     text: "This enters with X +1/+1 counters on it. Remove a +1/+1 counter from this: It deals 1 damage to any target. {4}: Put a +1/+1 counter on this.",
     abilities: [
       trig('replaceX', 'Enters with X +1/+1 counters', entersSelf, (x) => {
-        const n = x.number('X (it enters with X +1/+1 counters)', 0, 10)
+        const n = x.xPaid() ?? x.number('X (it enters with X +1/+1 counters)', 0, 10)
         x.counters(x.self, '+1/+1', n)
       }),
       act('laser', '1 damage to any target', 'Remove a +1/+1 counter', (x) => {
@@ -334,7 +319,6 @@ export const artifactScripts: Script[] = [
     num: '463', // Pluton, Ancient Weapon
     text: "Affinity for artifacts. Indestructible. When you cast Pluton, destroy up to two target nonland permanents.",
     keywords: ['indestructible'],
-    reminders: ['Affinity for artifacts'],
     abilities: [
       trig('cast', 'Destroy up to two nonland permanents', (e, x) => e.type === 'cast' && e.iid === x.self, (x) => {
         for (const t of pickTargets(x, 'Destroy up to two target nonland permanents', nonlandPerm(x), 2, 0)) x.destroy(t)
@@ -452,7 +436,7 @@ export const artifactScripts: Script[] = [
         const n = x.inst(x.self)?.counters.charge ?? 0
         if (!n) return
         x.counters(x.self, 'charge', -n)
-        x.log(`${pname(x, x.me)} added ${n} mana of any color (Road Poneglyph Relic)`)
+        x.addMana(x.me, Array.from({ length: n }, (_, k) => x.chooseColor(`Road Poneglyph Relic: add which color? (${k + 1} of ${n})`, ['W', 'U', 'B', 'R', 'G'])))
       }),
     ],
   },
@@ -587,7 +571,13 @@ export const artifactScripts: Script[] = [
     num: '485', // Uranus, Ancient Weapon
     text: "Flying, trample, protection from instants. This costs {1} less for each card type among cards in your graveyard. When you cast Uranus, you gain control of target opponent during that player's next turn. Pairs with Pluton.",
     keywords: ['flying', 'trample', 'protection from instants'],
-    reminders: ['Costs {1} less for each card type among cards in your graveyard', 'Pairs with Pluton'],
+    reminders: ['Pairs with Pluton'],
+    // "This costs {1} less for each card type among cards in your graveyard."
+    selfCost: (x) => {
+      const types = new Set<string>()
+      for (const i of x.zone(x.me, 'graveyard')) for (const t of ['Artifact', 'Creature', 'Enchantment', 'Instant', 'Land', 'Planeswalker', 'Sorcery', 'Battle', 'Kindred']) if (cardType(x, i, t)) types.add(t)
+      return -types.size
+    },
     abilities: [
       trig('cast', "Control the opponent's next turn", (e, x) => e.type === 'cast' && e.iid === x.self, (x) => {
         x.state.controlNextTurn = { controller: x.me, controlled: x.opp, active: false }
@@ -605,7 +595,7 @@ export const artifactScripts: Script[] = [
     num: '492', // Void Century Chalice
     text: "Void Century Chalice enters with X charge counters on it. Whenever a player casts a spell with mana value equal to the number of charge counters on it, counter that spell.",
     abilities: [
-      trig('replaceX', 'Enters with X charge counters', entersSelf, (x) => x.counters(x.self, 'charge', x.number('X (charge counters)', 0, 10))),
+      trig('replaceX', 'Enters with X charge counters', entersSelf, (x) => x.counters(x.self, 'charge', (x.xPaid() ?? x.number('X (charge counters)', 0, 10)))),
       trig('counter', 'Counter a spell with mana value equal to its charge counters', (e, x) => e.type === 'cast' && mv(x, e.iid) === (x.inst(x.self)?.counters.charge ?? 0), (x) => {
         const sp = x.event?.type === 'cast' ? x.event.iid : ''
         counterIt(x, sp)

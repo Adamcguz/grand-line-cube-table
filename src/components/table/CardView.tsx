@@ -1,3 +1,4 @@
+import { CostSymbols } from './ManaBar'
 import { useRef, type CSSProperties } from 'react'
 import { useDraggable } from '@dnd-kit/core'
 import type { ColorLetter } from '../../engine/cards'
@@ -90,6 +91,21 @@ interface Props {
   style?: CSSProperties
   /** A ring: 'can' may act (attack/block), 'chosen' picked, 'target' can be pointed at, 'hint' castable now. */
   highlight?: Highlight
+  /** A note on the card: its real cost in hand, a storm/X preview, or the mana a source makes (Milestone 8). */
+  note?: CardNote
+}
+
+export interface CardNote {
+  /** The cost as "{3}{U}", shown as mana symbols. */
+  cost?: string
+  text?: string
+  tone: 'cheaper' | 'dearer' | 'info' | 'mana'
+}
+const NOTE_TONE: Record<CardNote['tone'], string> = {
+  cheaper: 'bg-emerald-600 text-white',
+  dearer: 'bg-red-700 text-white',
+  info: 'bg-violet-700 text-white',
+  mana: 'bg-indigo-700 text-white',
 }
 
 export type Highlight = boolean | 'can' | 'chosen' | 'target' | 'hint' | undefined
@@ -102,7 +118,7 @@ const RING: Record<string, string> = {
 }
 
 /** A card on the table. Tap: zoom. Right-click or long-press: menu. Drag: move between zones. */
-export function CardView({ game, iid, viewer, draggable, onZoom, onMenu, onDoubleClick, className = '', style, highlight }: Props) {
+export function CardView({ game, iid, viewer, draggable, onZoom, onMenu, onDoubleClick, className = '', style, highlight, note }: Props) {
   const c = game.cards[iid]
   const visible = !!c && visibleTo(game, viewer, iid)
   const { setNodeRef, listeners, attributes, isDragging } = useDraggable({ id: iid, disabled: !draggable })
@@ -183,6 +199,17 @@ export function CardView({ game, iid, viewer, draggable, onZoom, onMenu, onDoubl
         >
           {d.power}/{d.toughness}
           {c.damage ? ` −${c.damage}` : ''}
+        </span>
+      )}
+      {note && visible && (
+        <span
+          data-testid="card-note"
+          data-note={`${note.cost ?? ''}${note.cost && note.text ? ' ' : ''}${note.text ?? ''}`}
+          className={`pointer-events-none absolute top-[14%] right-0.5 flex max-w-[95%] items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-bold shadow ${NOTE_TONE[note.tone]}`}
+          title={note.tone === 'cheaper' ? 'Costs less right now' : note.tone === 'dearer' ? 'Costs more right now' : note.tone === 'mana' ? 'Mana it would make now' : undefined}
+        >
+          {note.cost && <CostSymbols cost={note.cost} />}
+          {note.text && <span className="truncate">{note.text}</span>}
         </span>
       )}
       {flags.length > 0 && (

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { lethalCreatures, scriptStatus, usableAbilities } from './engine'
 import { SCRIPTS } from './registry'
-import { N, P_, act, ans, answerAll, cards, cast, d, endTurn, enter, fresh, hit, life, mv, ok, phase, pt, tokens, use, where, zone } from './goldens'
+import { N, P_, act, ans, answerAll, cards, cast, d, endTurn, enter, fresh, hit, life, mv, ok, phase, pt, tokens, use, where, zone, pool } from './goldens'
 
 const BIG = 'Sandersonia' // 3/4 legendary, reach, deathtouch
 const SMALL = 'Mink Courier' // 1/1 Mink
@@ -340,7 +340,8 @@ describe('green', () => {
       let s = fresh()
       P_(s, n)
       ;({ s } = enter(s, 'basic:G'))
-      expect(s.log.some((l) => /added .*mana|added \{/.test(l.text))).toBe(true)
+      s = answerAll(s, ['R'])
+      expect(pool(s)).toBe('{R}')
     }
   })
 

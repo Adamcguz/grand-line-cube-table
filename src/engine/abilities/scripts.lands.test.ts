@@ -1,7 +1,7 @@
 // Golden tests: lands (Milestone 6, batch 8).
 import { describe, expect, it } from 'vitest'
 import { scriptStatus, usableAbilities } from './engine'
-import { P_, act, ans, cards, enter, fresh, life, tokens, use, where, zone } from './goldens'
+import { P_, act, ans, cards, enter, fresh, life, tokens, use, where, zone, pool } from './goldens'
 
 describe('lands', () => {
   it('#495 #504 #505 #509 #519 #524 #529 #535 #540 dual lands tap for either color', () => {
@@ -9,9 +9,12 @@ describe('lands', () => {
       let s = fresh()
       const l = P_(s, num)
       expect(scriptStatus(s.cards[l], cards)).toBe('scripted')
-      s = use(s, l, 'mana')
+      s = act(s, { type: 'game/activate', iid: l, ability: 'mana' })
+      const options = (s.pending?.ask as { options: string[] }).options
+      expect(options).toHaveLength(2)
+      s = ans(s, options[1])
       expect(s.cards[l]!.tapped).toBe(true)
-      expect(s.log.at(-1)!.text).toMatch(/added \{.\} or \{.\}/)
+      expect(pool(s)).toBe(`{${options[1]}}`)
     }
   })
 
@@ -65,11 +68,11 @@ describe('lands', () => {
     P_(s, 'Flame Dial')
     P_(s, 'Flame Dial')
     s = use(s, e, 'mana')
-    expect(s.log.at(-1)!.text).toMatch(/added \{U\}\{U\}$/)
+    expect(pool(s)).toBe('{U}{U}')
     const t = P_(s, 'Treasure Tree Adam')
     P_(s, 'Mink Courier')
     s = use(s, t, 'mana')
-    expect(s.log.at(-1)!.text).toMatch(/added \{G\}$/)
+    expect(pool(s)).toBe('{U}{U}{G}')
   })
 
   it('#507 Franky House: mana with a reminder', () => {
@@ -122,8 +125,9 @@ describe('lands', () => {
     s = use(s, w, 'mana')
     expect(life(s, 0)).toBe(18)
     const w7 = P_(s, 'Water 7')
-    s = use(s, w7, 'mana1')
+    s = use(s, w7, 'mana1', ['B'])
     expect(life(s, 0)).toBe(17)
+    expect(pool(s)).toBe('{B}{C}{C}')
     void act
     void ans
   })

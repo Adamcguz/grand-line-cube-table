@@ -4,6 +4,7 @@ import { expect } from 'vitest'
 import { parseCardData } from '../cards'
 import { indexCards } from '../draft'
 import { type Ask, type GameState, type P, type Zone, checkIntegrity } from '../game'
+import { formatPool } from '../mana'
 import { derived } from './engine'
 import { answer, library, play, put, ready, table, where, zone } from './testkit'
 
@@ -28,6 +29,8 @@ export const tokens = (s: GameState, p: P, name?: string) => zone(s, p, 'battlef
 export const d = (s: GameState, iid: string) => derived(s, iid, cards)
 export const pt = (s: GameState, iid: string) => `${d(s, iid).power}/${d(s, iid).toughness}`
 export const life = (s: GameState, p: P) => s.players[p].life
+/** A player's floating mana, e.g. "{U}{U}{R}" (Milestone 8). */
+export const pool = (s: GameState, p: P = 0) => formatPool(s.players[p].pool)
 export const lastLog = (s: GameState, n = 1) => s.log.slice(-n).map((l) => l.text).join('\n')
 
 /** A fresh table (Adam active, main 1) with `lib` basics in each library. */
@@ -92,6 +95,8 @@ export function defaultAnswer(ask: Ask, variant = 0): unknown {
       return ask.options.slice(0, Math.ceil(ask.options.length / 2))
     case 'arrange':
       return { top: ask.options, bottom: [], graveyard: [], hand: [] }
+    case 'color':
+      return ask.options[variant % ask.options.length]
   }
 }
 

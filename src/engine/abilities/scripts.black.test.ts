@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { lethalCreatures } from './engine'
 import { SCRIPTS } from './registry'
-import { N, P_, act, ans, answerAll, cards, cast, d, endTurn, enter, fresh, hit, life, mv, ok, phase, pt, tokens, use, where, zone } from './goldens'
+import { N, P_, act, ans, answerAll, cards, cast, d, endTurn, enter, fresh, hit, life, mv, ok, phase, pt, tokens, use, where, zone, pool } from './goldens'
 
 const BIG = 'Sandersonia' // 3/4 legendary, reach, deathtouch (black? no — green)
 const SMALL = 'Mink Courier' // 1/1
@@ -155,10 +155,14 @@ describe('black', () => {
     expect(s.cards[big]!.counters).toEqual({})
   })
 
-  it('#169 Energy Steroid Rush: logs the mana', () => {
+  it('#169 Energy Steroid Rush: {B}{B}{B}, changing colors for 1 life each', () => {
     let s = fresh()
-    ;({ s } = cast(s, 'Energy Steroid Rush'))
-    expect(s.log.some((l) => /added \{B\}\{B\}\{B\}/.test(l.text))).toBe(true)
+    ;({ s } = cast(s, 'Energy Steroid Rush', [], [0]))
+    expect(pool(s)).toBe('{B}{B}{B}')
+    s = fresh()
+    ;({ s } = cast(s, 'Energy Steroid Rush', [], [1, 'R']))
+    expect(pool(s)).toBe('{B}{B}{R}')
+    expect(life(s, 0)).toBe(19)
   })
 
   it('#172 Hannyabal: -2/-2 to an opposing creature', () => {

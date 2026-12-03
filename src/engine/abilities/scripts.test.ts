@@ -262,6 +262,8 @@ describe('Kureha deck', () => {
     put(s, cards, N('Thatch'), 0, 'battlefield')
     const r = put(s, cards, N("Roger's Treasure"), 0, 'battlefield')
     s = act(s, { type: 'game/activate', iid: r, ability: 'mana' })
+    s = ans(s, 'G')
+    expect(s.players[0].pool).toMatchObject({ G: 3 })
     expect(s.pending?.ask.kind).toBe('arrange')
     s = ans(s, { top: [], bottom: zone(s, 0, 'library').slice(0, 1), graveyard: [], hand: [] })
     expect(where(s, r)).toBe('graveyard')

@@ -222,7 +222,7 @@ describe('coverage', () => {
       const iid = put(s, cards, sc.num, 0, 'battlefield')
       // A plain dual land has nothing to automate beyond tapping for mana.
       if (/^\(\{T\}: Add [^)]*\)$/.test(sc.text)) continue
-      const has = (sc.abilities?.length ?? 0) + (sc.statics?.length ?? 0) + (sc.reminders?.length ?? 0) + abilitiesFor(s.cards[iid], cards).length + (sc.keywords?.length ?? 0) + printedKeywords(cards[sc.num]!.text).length
+      const has = (sc.abilities?.length ?? 0) + (sc.statics?.length ?? 0) + (sc.reminders?.length ?? 0) + (sc.costMod || sc.selfCost || sc.abilityCostMod ? 1 : 0) + abilitiesFor(s.cards[iid], cards).length + (sc.keywords?.length ?? 0) + printedKeywords(cards[sc.num]!.text).length
       expect(has, `${sc.num} ${cards[sc.num]?.name}`).toBeGreaterThan(0)
     }
   })

@@ -1,7 +1,7 @@
 // Blue cards (Milestone 6, batch 2). `text` is the card's text when the script was written.
 
 import type { GameEvent, P } from '../../game'
-import { act, anyTarget, attacksSelf, bothPlayers, combatDamagePlayerSelf, diesSelf, entersSelf, etb, loyalty, mv, spell, tapAbility, tgt, trig, youCast, yourUpkeep } from '../dsl'
+import { act, anyTarget, attacksSelf, bothPlayers, combatDamagePlayerSelf, diesSelf, entersSelf, etb, loyalty, manaOf, mv, spell, tapAbility, tgt, trig, youCast, yourUpkeep } from '../dsl'
 import type { Ability, Ctx, ReadCtx, Script } from '../types'
 import {
   brainstorm,
@@ -35,12 +35,18 @@ const storm: Ability = trig(
   'Storm: copy it for each spell cast before it this turn',
   (e, x) => e.type === 'cast' && e.iid === x.self && !x.inst(x.self)?.memo?.copy,
   (x) => {
-    const n = Math.max(0, x.turnFlag(`cast:${x.me}`) - 1)
+    // Every player's spells count, not only yours.
+    const n = Math.max(0, x.turnFlag('cast:all') - 1)
     for (let i = 0; i < n; i++) x.copySpell(x.self)
     x.log(`Storm: ${n} cop${n === 1 ? 'y' : 'ies'}`)
   },
   { zones: ['stack'] },
 )
+/** On the card in hand: how many copies storm would make if it were cast now. */
+const stormPreview = (x: ReadCtx) => {
+  const n = x.turnFlag('cast:all')
+  return `Storm: +${n} cop${n === 1 ? 'y' : 'ies'}`
+}
 /** "You may return N Islands you control to their owner's hand rather than pay this spell's mana cost." */
 const returnIslands = (n: number): Ability => ({
   id: 'islands',
@@ -60,6 +66,7 @@ export const blueScripts: Script[] = [
   {
     num: '074', // Aqua Laguna
     text: "Storm. Target player mills two cards, then draws a card.",
+    preview: stormPreview,
     abilities: [
       spell(
         'Target player mills two, then draws a card',
@@ -346,7 +353,7 @@ export const blueScripts: Script[] = [
   {
     num: '096', // Iceburg, Galley-La Mayor
     text: "Artifact and Vehicle spells you cast cost {1} less to cast. When Iceburg enters, look at the top five cards of your library. You may reveal an artifact card from among them and put it into your hand. Put the rest on the bottom in any order.",
-    reminders: ['Artifact and Vehicle spells you cast cost {1} less'],
+    costMod: (spell, caster, x) => (caster === x.me && (cardType(x, spell, 'Artifact') || cardType(x, spell, 'Vehicle')) ? -1 : 0),
     abilities: [etb('Look at the top five for an artifact', (x) => lookTopPick(x, 5, 'You may reveal an artifact card', (i) => cardType(x, i, 'Artifact')))],
   },
   {
@@ -441,7 +448,6 @@ export const blueScripts: Script[] = [
   {
     num: '103', // Lilith's Blueprint
     text: "Affinity for artifacts. Draw three cards.",
-    reminders: ['Affinity for artifacts: costs {1} less for each artifact you control'],
     abilities: [spell('Draw three cards', (x) => x.draw(x.me, 3))],
   },
   {
@@ -800,7 +806,7 @@ export const blueScripts: Script[] = [
     text: "Add {U}{U}{U}. Draw a card at the beginning of the next turn's upkeep.",
     abilities: [
       spell('Add {U}{U}{U}; draw at the next upkeep', (x) => {
-        x.log(`${pname(x, x.me)} added {U}{U}{U}`)
+        x.addMana(x.me, manaOf('U', 3))
         x.delay('nextUpkeep', 'draw')
       }),
       { id: 'draw', kind: 'delayed', label: 'Draw a card (Tidal Season)', effect: (x) => x.draw(x.me, 1) },
@@ -913,7 +919,7 @@ export const blueScripts: Script[] = [
   {
     num: '141', // Vegapunk, Punk Records
     text: "Artifact spells you cast cost {1} less. Whenever an artifact enters under your control, draw a card if it's the first artifact this turn; otherwise scry 1.",
-    reminders: ['Artifact spells you cast cost {1} less'],
+    costMod: (spell, caster, x) => (caster === x.me && cardType(x, spell, 'Artifact') ? -1 : 0),
     abilities: [
       trig('artifact', 'Draw (first artifact this turn) or scry 1', (e, x) => e.type === 'enters' && e.controller === x.me && cardType(x, e.iid, 'Artifact'), (x) => {
         if (x.bumpTurnFlag(`vegapunk:${x.self}`) === 1) x.draw(x.me, 1)
@@ -943,6 +949,7 @@ export const blueScripts: Script[] = [
   {
     num: '145', // Weatheria's Forecast
     text: "Storm. Exile the top card of your library. You may cast that card without paying its mana cost.",
+    preview: stormPreview,
     abilities: [
       spell('Exile the top card; you may cast it free', (x) => {
         const top = x.zone(x.me, 'library')[0]

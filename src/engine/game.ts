@@ -2,6 +2,7 @@
 // the reducer keeps every card in exactly one zone, logs every action, and decides who holds the
 // computer. Pure: no React, DOM, storage or Math.random (the seeded RNG state lives in GameState).
 
+import { type Color, type Cost, type Pool, emptyPool, poolSize } from './mana'
 import type { GameAction } from './actions'
 import { type Card, type ColorLetter, COLORS, isLand } from './cards'
 import { BASIC_NAMES, type BasicCounts, isPermanent } from './deck'
@@ -34,7 +35,8 @@ export interface TokenSpec {
   color?: string
 }
 
-export type Row = 'lands' | 'main'
+/** Battlefield rows: lands (left), creatures and the rest (front), noncreature artifacts (right). */
+export type Row = 'lands' | 'main' | 'artifacts'
 
 export interface CardInstance {
   iid: string
@@ -110,6 +112,8 @@ export interface PlayerState {
   zones: Record<Zone, string[]>
   mulligans: number
   kept: boolean
+  /** Floating mana (Milestone 8). Empties when the phase changes. */
+  pool?: Pool
 }
 
 export type Stage = 'choosePlayDraw' | 'mulligan' | 'playing' | 'over'
@@ -147,6 +151,8 @@ export type Ask =
   | { kind: 'cards'; prompt: string; decider: P; options: string[]; min: number; max: number; reveal: string[] }
   | { kind: 'mode'; prompt: string; decider: P; labels: string[] }
   | { kind: 'yesNo'; prompt: string; decider: P }
+  /** Pick a colour of mana (Milestone 8). */
+  | { kind: 'color'; prompt: string; decider: P; options: Color[] }
   | { kind: 'number'; prompt: string; decider: P; min: number; max: number }
   | { kind: 'divide'; prompt: string; decider: P; amount: number; targets: string[] }
   | { kind: 'piles'; prompt: string; decider: P; options: string[]; reveal: string[] }
@@ -242,12 +248,18 @@ export interface GameState {
   combatStep?: 'blocks' | 'damage' | 'done' | null
   /** Hand the computer over automatically for responses and blocks (on unless false). */
   autoHandoffs?: boolean
+  /** Spells and abilities must be paid from floating mana (Milestone 8). Default on. */
+  enforceMana?: boolean
   /** Counter for `stackSeq`. */
   stackCounter?: number
   /** After the current action settles, open a response window for this caster's spell. */
   windowFor?: P | null
   /** After the current action settles, continue the stack (resolve chain) and then return here. */
   chainReturn?: P | null
+  /** A permanent spell cast by a drag or double-click resolves once it settles, if nobody gets a window (Milestone 8). */
+  quickResolve?: string | null
+  /** Delve and convoke: the spell is paid once the cards or creatures are chosen; short of mana, the cast is undone. */
+  payLater?: { player: P; iid: string; cost: Cost; x: number; autoTap: boolean; what: string; revert: GameState } | null
 }
 
 export type CardIndex = Record<string, Card>
@@ -274,9 +286,15 @@ function defaultRow(c: CardInstance, cards: CardIndex): Row {
   const type = instanceType(c, cards)
   if (isLand({ type })) return 'lands'
   const text = c.spec?.text ?? (c.num ? cards[c.num]?.text : '') ?? ''
-  // Mana rocks (noncreature artifacts that add mana) sit with the lands.
-  if (/\bArtifact\b/.test(type) && !/\bCreature\b/.test(type) && /\bAdd\b/.test(text)) return 'lands'
+  void text
+  // Noncreature artifacts (mana rocks, Vehicles, Equipment, Treasure) sit on the right.
+  if (/\bArtifact\b/.test(type) && !/\bCreature\b/.test(type)) return 'artifacts'
   return 'main'
+}
+
+/** Brings a game saved by an older version up to date (in place): noncreature artifacts move to their own row. */
+export function upgradeGame(g: GameState, cards: CardIndex): void {
+  for (const c of Object.values(g.cards)) if (c.zone === 'battlefield' && c.row === 'lands' && !c.basic && !isLand({ type: instanceType(c, cards) })) c.row = defaultRow(c, cards)
 }
 
 /** The player whose zone array holds this card: the controller on the battlefield, otherwise the owner. */
@@ -434,6 +452,7 @@ export function turnHolder(s: GameState): P {
 
 /** Automatic hand-offs for responses and blocks are on (never in Practice). */
 export const handoffsOn = (s: GameState) => !s.solo && s.autoHandoffs !== false
+export const manaEnforced = (s: GameState) => s.enforceMana !== false
 
 function setHolder(s: Draft, p: P, reason: string) {
   if (s.solo) {
@@ -593,7 +612,12 @@ function untapStep(s: Draft, cards: CardIndex) {
   log(s, `${pname(s, p)} untapped${skipped.length ? ` (${skipped.join(', ')} stayed tapped)` : ''}`)
 }
 
+function emptyPools(s: Draft) {
+  for (const pl of s.players) if (pl.pool && poolSize(pl.pool)) pl.pool = emptyPool()
+}
+
 function enterPhase(s: Draft, cards: CardIndex, phase: Phase) {
+  if (s.phase !== phase) emptyPools(s)
   s.phase = phase
   ;(s.events ??= []).push({ type: 'phase', phase, active: s.active })
   if (phase === 'untap') untapStep(s, cards)
@@ -742,6 +766,33 @@ export function gameReducer(state: GameState, action: GameAction, cards: CardInd
       s.response = null
       log(s, `${pname(s, me)} is done responding`)
       setHolder(s, asker, `Back to ${pname(s, asker)}`)
+      return s
+    }
+    case 'game/toggleEnforceMana': {
+      s.enforceMana = s.enforceMana === false
+      log(s, s.enforceMana ? 'Mana costs are enforced' : 'Mana costs are not enforced')
+      return s
+    }
+    case 'game/addMana': {
+      const pl = s.players[action.player]
+      pl.pool = { ...(pl.pool ?? emptyPool()) }
+      for (const c of action.mana) pl.pool[c] += 1
+      log(s, `${pl.name} added ${action.mana.map((c) => `{${c}}`).join('')}${action.source ? ` (${instanceName(s.cards[action.source]!, cards)})` : ''}`)
+      return s
+    }
+    case 'game/adjustPool': {
+      const pl = s.players[action.player]
+      pl.pool = { ...(pl.pool ?? emptyPool()) }
+      if (pl.pool[action.color] + action.by < 0) return state
+      pl.pool[action.color] += action.by
+      log(s, `${pl.name} ${action.by > 0 ? 'added' : 'removed'} {${action.color}} ${action.by > 0 ? 'to' : 'from'} their mana pool by hand`)
+      return s
+    }
+    case 'game/clearPool': {
+      const pl = s.players[action.player]
+      if (!poolSize(pl.pool)) return state
+      pl.pool = emptyPool()
+      log(s, `${pl.name} emptied their mana pool`)
       return s
     }
     case 'game/toggleAutoHandoffs': {

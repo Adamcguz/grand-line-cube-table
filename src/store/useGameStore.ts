@@ -3,6 +3,7 @@ import type { Card } from '../engine/cards'
 import type { Deck } from '../engine/deck'
 import type { CardIndex, TokenSpec } from '../engine/game'
 import { type Match, type MatchAction, createMatch, matchReducer } from '../engine/match'
+import { upgradeGame } from '../engine/game'
 import { loadMatch, loadSetting, saveMatch, saveSetting } from '../db'
 
 const CURRENT_KEY = 'current-match'
@@ -20,7 +21,7 @@ interface GameStore {
   tokens: TokenPresets
   loaded: boolean
   init: (cards: Card[]) => Promise<void>
-  newMatch: (decks: Deck[], bestOf: 1 | 3, freeMulligan: boolean, autoHandoffs?: boolean) => void
+  newMatch: (decks: Deck[], bestOf: 1 | 3, freeMulligan: boolean, autoHandoffs?: boolean, enforceMana?: boolean) => void
   dispatch: (action: MatchAction) => void
   canUndo: () => boolean
   undo: () => void
@@ -57,11 +58,12 @@ export const useGameStore = create<GameStore>((set, get) => {
       }
       const id = await loadSetting<string>(CURRENT_KEY)
       const match = id ? ((await loadMatch(id)) ?? null) : null
+      if (match) upgradeGame(match.game, index) // games saved before Milestone 8
       set({ cards: index, tokens, loaded: true, match })
     },
-    newMatch: (decks, bestOf, freeMulligan, autoHandoffs = true) => {
+    newMatch: (decks, bestOf, freeMulligan, autoHandoffs = true, enforceMana = true) => {
       const id = `m-${Date.now().toString(36)}-${randomSeed().toString(36)}`
-      const match = createMatch({ id, seed: randomSeed(), decks, bestOf, freeMulligan, autoHandoffs }, get().cards)
+      const match = createMatch({ id, seed: randomSeed(), decks, bestOf, freeMulligan, autoHandoffs, enforceMana }, get().cards)
       set({ match, history: [] })
       void saveSetting(CURRENT_KEY, id)
       persist(match)

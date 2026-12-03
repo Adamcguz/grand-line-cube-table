@@ -1,3 +1,4 @@
+import { ManaSymbol } from './ManaBar'
 import { useMemo, useState } from 'react'
 import { type Assignment, derived, lethalCreatures, proposeCombatDamage } from '../../engine/abilities/engine'
 import { type Ask, type GameState, instanceName, visibleTo } from '../../engine/game'
@@ -114,6 +115,16 @@ function AskBody({ game, ask, answer, cards }: { game: GameState; ask: Ask; answ
           {ask.labels.map((l, i) => (
             <button key={l} type="button" className={`${sheetPrimary} text-left`} onClick={() => answer(i)}>
               {l}
+            </button>
+          ))}
+        </div>
+      )
+    case 'color':
+      return (
+        <div data-testid="ask-color" className="flex flex-wrap gap-2">
+          {ask.options.map((c) => (
+            <button key={c} type="button" data-option={c} aria-label={`Add ${c}`} className={`${sheetBtn} flex min-h-12 min-w-12 items-center justify-center`} onClick={() => answer(c)}>
+              <ManaSymbol c={c} size="lg" />
             </button>
           ))}
         </div>

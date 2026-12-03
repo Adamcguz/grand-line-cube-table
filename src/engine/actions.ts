@@ -1,5 +1,6 @@
 // Every user action is a plain, typed object. Components dispatch these; pure reducers apply them.
 import type { ColorLetter } from './cards'
+import type { Color } from './mana'
 import type { P, Phase, Position, Row, TokenSpec, Zone } from './game'
 
 export type DraftAction =
@@ -34,6 +35,10 @@ export type GameAction =
   /** Declare all blockers at once; then the attacker gets the computer for damage. */
   | { type: 'game/declareBlockers'; blocks: { iid: string; blocking: string }[] }
   | { type: 'game/toggleAutoHandoffs' }
+  | { type: 'game/toggleEnforceMana' }
+  | { type: 'game/addMana'; player: P; mana: Color[]; source?: string }
+  | { type: 'game/adjustPool'; player: P; color: Color; by: 1 | -1 }
+  | { type: 'game/clearPool'; player: P }
   | { type: 'game/responseDone' }
   | { type: 'game/toggleTableView' }
   // cards
@@ -100,9 +105,18 @@ export type GameAction =
   | { type: 'game/declareWinner'; player: P }
   // card scripts (Milestone 5)
   /** Use an activated ability or an alternative way to cast (Haki pitch, flashback…). */
-  | { type: 'game/activate'; iid: string; ability: string }
+  | { type: 'game/activate'; iid: string; ability: string; autoTap?: boolean; x?: number }
   /** Cast a spell: to the stack, choosing its targets if it has any. */
-  | { type: 'game/cast'; iid: string }
+  | {
+      type: 'game/cast'
+      iid: string
+      /** From a drag or double-click: a permanent spell resolves at once when no one is asked to respond. */
+      quick?: boolean
+      /** Tap untapped mana sources for whatever the pool is short (Milestone 8). */
+      autoTap?: boolean
+      /** The value chosen for {X}. */
+      x?: number
+    }
   /** Answer the question a card script is waiting on. */
   | { type: 'game/answer'; value: unknown }
   /** Skip the waiting ability (players are in charge). */

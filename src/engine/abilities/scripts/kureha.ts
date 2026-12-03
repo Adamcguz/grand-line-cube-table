@@ -1,7 +1,7 @@
 // Adam's Mardu Kureha deck (playtest game 9). `text` is filled from cards.json by tools/fill-script-text.
 
 import type { GameEvent } from '../../game'
-import { TREASURE, anyTarget, combatDamagePlayerSelf, diesSelf, entersSelf, nakama, yourUpkeep } from '../dsl'
+import { anyTarget, combatDamagePlayerSelf, diesSelf, entersSelf, makeMana, nakama, TREASURE, yourUpkeep } from '../dsl'
 import type { ReadCtx, Script } from '../types'
 
 const isPermanentCard = (x: ReadCtx, iid: string) => /\b(Creature|Artifact|Enchantment|Planeswalker|Land|Battle)\b/.test(x.card(iid)?.type ?? '')
@@ -272,7 +272,7 @@ export const kurehaScripts: Script[] = [
   {
     num: '036', // Marine Checkpoint Sergeant
     text: "First strike. Noncreature spells cost {1} more to cast.",
-    reminders: ['Noncreature spells cost {1} more to cast'],
+    costMod: (spell, _caster, x) => (/\bCreature\b/.test(x.card(spell)?.type ?? '') ? 0 : 1),
   },
   {
     num: '037', // Marine Eviction
@@ -304,8 +304,9 @@ export const kurehaScripts: Script[] = [
         kind: 'activated',
         label: 'Sacrifice for one mana of any color',
         cost: '{T}, Sacrifice',
+        mana: 'Add one mana of any color',
         pay: (x) => x.sacrifice(x.self),
-        effect: (x) => x.log(`${x.state.players[x.me].name} added one mana of any color`),
+        effect: (x) => makeMana(x, 'Add one mana of any color'),
       },
     ],
   },
@@ -377,9 +378,10 @@ export const kurehaScripts: Script[] = [
         kind: 'activated',
         label: 'Sacrifice for three mana of one color',
         cost: '{T}, Sacrifice',
+        mana: 'Add three mana of any one color',
         pay: (x) => x.sacrifice(x.self),
         effect: (x) => {
-          x.log(`${x.state.players[x.me].name} added three mana of one color`)
+          makeMana(x, 'Add three mana of any one color')
           if (x.battlefield(x.me).some((i) => x.is(i, 'Pirate'))) x.scry(x.me, 1)
         },
       },

@@ -1,7 +1,7 @@
 // Claude's Black-Green Thriller Bark deck (playtest game 9).
 
 import type { P } from '../../game'
-import { anyTarget, attacksSelf, combatDamagePlayerSelf, diesSelf, eachEndStep, entersSelf, landfall, yourEndStep, yourUpkeep } from '../dsl'
+import { anyTarget, attacksSelf, combatDamagePlayerSelf, diesSelf, eachEndStep, entersSelf, landfall, makeMana, yourEndStep, yourUpkeep } from '../dsl'
 import type { Ctx, ReadCtx, Script } from '../types'
 
 const graveyardCreatures = (x: ReadCtx, p?: P) =>
@@ -338,6 +338,7 @@ export const thrillerScripts: Script[] = [
       kind: 'activated' as const,
       label,
       cost,
+      mana: id === 'land' ? 'Add one mana of any color' : undefined,
       pay: (x: Ctx) => {
         const all = [...x.zone(0, 'graveyard'), ...x.zone(1, 'graveyard')]
         const options = all.filter((i) => (kind === 'InstantSorcery' ? x.is(i, 'Instant') || x.is(i, 'Sorcery') : x.is(i, kind)))
@@ -347,7 +348,7 @@ export const thrillerScripts: Script[] = [
         x.exile(c)
       },
       effect: (x: Ctx) => {
-        if (id === 'land') x.log(`${x.state.players[x.me].name} added one mana of any color`)
+        if (id === 'land') makeMana(x, 'Add one mana of any color')
         else if (id === 'spell') x.loseLife(x.opp, 2)
         else x.gainLife(x.me, 2)
       },

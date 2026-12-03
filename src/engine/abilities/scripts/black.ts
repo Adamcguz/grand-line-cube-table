@@ -1,7 +1,7 @@
 // Black cards (Milestone 6, batch 3). `text` is the card's text when the script was written.
 
 import type { GameEvent, P } from '../../game'
-import { act, anyTarget, attacksSelf, bothPlayers, combatDamagePlayerSelf, creatureDies, dies, entersSelf, etb, landfall, loyalty, mv, spell, tapAbility, tgt, tgtIn, trig, yourUpkeep } from '../dsl'
+import { act, anyTarget, attacksSelf, bothPlayers, combatDamagePlayerSelf, creatureDies, dies, entersSelf, etb, landfall, loyalty, manaOf, mv, spell, tapAbility, tgt, tgtIn, trig, yourUpkeep } from '../dsl'
 import type { Ability, Ctx, ReadCtx, Script } from '../types'
 import { cardType, isCreatureCard, loot, nonlandPerm, pname, tok } from './common'
 
@@ -71,7 +71,7 @@ export const blackScripts: Script[] = [
     text: "Target opponent loses X life and you gain X life.",
     abilities: [
       spell('Target opponent loses X life; you gain X', (x) => {
-        const n = x.number('X', 0, 40)
+        const n = x.xPaid() ?? x.number('X', 0, 40)
         drain(x, x.opp, n)
       }),
     ],
@@ -236,7 +236,15 @@ export const blackScripts: Script[] = [
   {
     num: '169', // Energy Steroid Rush
     text: "Add {B}{B}{B}. You may change any of this mana to a color of your choice. Pay 1 life for each mana whose color you change.",
-    abilities: [spell('Add {B}{B}{B}', (x) => x.log(`${pname(x, x.me)} added {B}{B}{B} (pay 1 life for each mana changed to another color)`))],
+    abilities: [
+      spell('Add {B}{B}{B} (change colors for 1 life each)', (x) => {
+        const n = x.number('Change how many of the {B}{B}{B} to another color? (1 life each)', 0, 3)
+        const out = manaOf('B', 3 - n)
+        for (let k = 0; k < n; k++) out.push(x.chooseColor(`Energy Steroid Rush: which color? (${k + 1} of ${n})`, ['W', 'U', 'R', 'G']))
+        if (n) x.loseLife(x.me, n)
+        x.addMana(x.me, out)
+      }),
+    ],
   },
   {
     num: '172', // Hannyabal, Impel Down Deputy
@@ -595,6 +603,7 @@ export const blackScripts: Script[] = [
   },
   {
     num: '205', // Soul Pocus Harvest
+    preview: (x) => `X = ${2 + 2 * x.turnFlag(`cast:${x.me}`)}`,
     text: "Target player loses X life and you gain X life, where X is two plus twice the number of other spells you've cast this turn.",
     abilities: [
       spell('Target player loses X life; you gain X', (x) => {

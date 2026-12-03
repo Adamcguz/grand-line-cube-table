@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   DndContext,
   DragOverlay,
@@ -12,10 +12,15 @@ import {
   type CollisionDetection,
   type DragEndEvent,
 } from '@dnd-kit/core'
-import { type GameState, type P, PHASES, PHASE_LABEL, type Row, type Zone, instanceName, instanceType, other, stackOrder, turnHolder, visibleTo } from '../../engine/game'
+import { type CardInstance, type GameState, type P, PHASES, PHASE_LABEL, type Row, type Zone, instanceName, instanceType, other, stackOrder, turnHolder, visibleTo } from '../../engine/game'
+import type { GameAction } from '../../engine/actions'
+import { costChange } from '../../engine/abilities/costs'
+import { manaPreview, previewFor, usableAbilities } from '../../engine/abilities/engine'
+import { formatCost, parseCost } from '../../engine/mana'
+import { type PayAsk, PayBar, PoolChip, payOrAsk } from './ManaBar'
 import { useGameStore } from '../../store/useGameStore'
 import { useMediaQuery } from '../../hooks/useMediaQuery'
-import { CardBack, CardView, type Highlight, InstanceFace } from './CardView'
+import { CardBack, type CardNote, CardView, type Highlight, InstanceFace } from './CardView'
 import { CombatBar, useCombat } from './CombatBar'
 import { CombatDamageSheet, DeathsBanner, DecisionPrompt, PendingBanner, TriggerFeed } from './AbilityUI'
 import {
@@ -72,13 +77,29 @@ export function Table({ game }: { game: GameState }) {
 
   const cardIndex = useGameStore((s) => s.cards)
   const combat = useCombat(game, viewer)
-  const isSpell = (iid: string) => /\b(Instant|Sorcery)\b/.test(game.cards[iid] ? instanceType(game.cards[iid]!, cardIndex) : '')
   const isLand = (iid: string) => /\bLand\b/.test(game.cards[iid] ? instanceType(game.cards[iid]!, cardIndex) : '')
-  /** Double-click in hand: lands are played, spells are cast (with their prompts). */
+  // Milestone 8: casts and abilities are paid from the pool; if it falls short, the pay bar asks.
+  const [payAsk, setPayAsk] = useState<PayAsk | null>(null)
+  const request = (a: GameAction) => {
+    const ask = payOrAsk(game, a, viewer, cardIndex, dispatch)
+    if (ask) setPayAsk(ask)
+  }
+  /** Double-click in hand: lands are played; everything else is cast (a permanent resolves at once if no one is asked). */
   const playFromHand = (iid: string) => {
     if (game.cards[iid]?.zone !== 'hand') return
     if (isLand(iid)) dispatch({ type: 'game/move', iid, to: 'battlefield' })
-    else dispatch({ type: 'game/cast', iid })
+    else request({ type: 'game/cast', iid, quick: true })
+  }
+  /** Double-click on the battlefield: an untapped mana source taps for mana; anything else taps or untaps. */
+  const onBattleDouble = (iid: string) => {
+    const c = game.cards[iid]
+    if (!c || c.zone !== 'battlefield') return
+    if (!c.tapped && c.controller === viewer) {
+      const mana = usableAbilities(game, iid, cardIndex).filter((a) => a.kind === 'activated' && a.mana)
+      if (mana.length === 1) return request({ type: 'game/activate', iid, ability: mana[0]!.id })
+      if (mana.length > 1) return setMenu(iid) // Water 7, Baltigo: pick which
+    }
+    toggleTap(iid)
   }
 
   // The combat damage sheet opens by itself once blockers are declared.
@@ -111,11 +132,12 @@ export function Table({ game }: { game: GameState }) {
     const target = Number(pStr) as P
     const c = game.cards[iid]
     if (!c) return
-    // From hand, the stack casts a spell; so does the battlefield for an instant or sorcery.
-    if (c.zone === 'hand' && (zone === 'stack' || (zone === 'battlefield' && isSpell(iid)))) return dispatch({ type: 'game/cast', iid })
+    // From hand, the stack or the battlefield casts it (a land is just played). Dropped on the stack it
+    // waits there; dropped on the battlefield a permanent resolves at once when no one is asked to respond.
+    if (c.zone === 'hand' && (zone === 'stack' || (zone === 'battlefield' && !isLand(iid)))) return request({ type: 'game/cast', iid, quick: zone === 'battlefield' })
     if (zone === 'stack') return dispatch({ type: 'game/move', iid, to: 'stack' })
     if (zone === 'battlefield') {
-      const row = extra === 'lands' || extra === 'main' ? (extra as Row) : undefined
+      const row = extra === 'lands' || extra === 'main' || extra === 'artifacts' ? (extra as Row) : undefined
       if (c.zone === 'battlefield' && c.controller !== target) return dispatch({ type: 'game/setController', iid, to: target })
       if (c.zone === 'battlefield' && (row === undefined || c.row === row)) return
       return dispatch({ type: 'game/move', iid, to: 'battlefield', row })
@@ -142,7 +164,8 @@ export function Table({ game }: { game: GameState }) {
     if (c?.zone === 'battlefield') dispatch({ type: c.tapped ? 'game/untap' : 'game/tap', iid })
   }
 
-  const cardProps: CardProps = { game, viewer, onZoom: onCardZoom, onMenu: setMenu, highlightOf: combat.highlight }
+  const notes = useNotes(game, viewer)
+  const cardProps: CardProps = { game, viewer, onZoom: onCardZoom, onMenu: setMenu, highlightOf: combat.highlight, noteOf: (iid) => notes.get(iid) }
   const top = stackOrder(game).at(-1)
   const pv = game.privateView
   const showTopLook = pv?.kind === 'topLook' && pv.viewer === viewer
@@ -172,11 +195,11 @@ export function Table({ game }: { game: GameState }) {
             />
             <section aria-label={`${game.players[opp].name}'s battlefield`} className={`flex min-h-0 ${short ? 'flex-[8_1_0%]' : 'flex-[10_1_0%]'} flex-col border-b border-slate-800/80`}>
               {short ? (
-                <BattleRow game={game} player={opp} row="all" props={cardProps} onDouble={toggleTap} />
+                <BattleRow game={game} player={opp} row="all" props={cardProps} onDouble={onBattleDouble} />
               ) : (
                 <>
-                  <BattleRow game={game} player={opp} row="lands" props={cardProps} onDouble={toggleTap} />
-                  <BattleRow game={game} player={opp} row="main" props={cardProps} onDouble={toggleTap} />
+                  <BackRow game={game} player={opp} props={cardProps} onDouble={onBattleDouble} />
+                  <BattleRow game={game} player={opp} row="main" props={cardProps} onDouble={onBattleDouble} />
                 </>
               )}
             </section>
@@ -198,17 +221,17 @@ export function Table({ game }: { game: GameState }) {
         {/* Me */}
         <section aria-label="Your battlefield" className={`flex min-h-0 ${game.solo ? 'flex-[24_1_0%]' : short ? 'flex-[9_1_0%]' : 'flex-[12_1_0%]'} flex-col`}>
           {short && !game.solo ? (
-            <BattleRow game={game} player={viewer} row="all" props={cardProps} onDouble={toggleTap} draggable />
+            <BattleRow game={game} player={viewer} row="all" props={cardProps} onDouble={onBattleDouble} draggable />
           ) : (
             <>
-              <BattleRow game={game} player={viewer} row="main" props={cardProps} onDouble={toggleTap} draggable />
-              <BattleRow game={game} player={viewer} row="lands" props={cardProps} onDouble={toggleTap} draggable />
+              <BattleRow game={game} player={viewer} row="main" props={cardProps} onDouble={onBattleDouble} draggable />
+              <BackRow game={game} player={viewer} props={cardProps} onDouble={onBattleDouble} draggable />
             </>
           )}
         </section>
+        <CombatBar game={game} combat={combat} short={short} />
         <PlayerBar game={game} player={viewer} viewer={viewer} onZone={(zone) => setOverlay(zone === 'library' ? { kind: 'library' } : { kind: 'zone', player: viewer, zone })} short={short} mine />
         <HandStrip game={game} player={viewer} props={cardProps} short={short} onDouble={playFromHand} />
-        <CombatBar game={game} combat={combat} short={short} />
 
         {attaching && (
           <div className="absolute inset-x-0 top-1/2 z-30 mx-auto w-fit -translate-y-1/2 rounded-xl bg-amber-400 px-4 py-2 font-semibold text-slate-950 shadow-xl">
@@ -284,7 +307,8 @@ export function Table({ game }: { game: GameState }) {
       {showHandReveal && <RevealedHand game={game} onDone={() => dispatch({ type: 'game/closePrivate' })} />}
       {/* Zoom and the card menu draw above any open sheet. */}
       <TableZoom game={game} iid={zoom} viewer={viewer} onClose={() => setZoom(null)} onMenu={setMenu} />
-      {menu && <CardMenu game={game} iid={menu} viewer={viewer} onClose={() => setMenu(null)} onAttachMode={setAttaching} />}
+      {menu && <CardMenu game={game} iid={menu} viewer={viewer} onClose={() => setMenu(null)} onAttachMode={setAttaching} request={request} />}
+      {payAsk && game.screen === 'table' && <PayBar game={game} ask={payAsk} viewer={viewer} onDone={() => setPayAsk(null)} />}
     </DndContext>
   )
 }
@@ -295,6 +319,36 @@ interface CardProps {
   onZoom: (iid: string) => void
   onMenu: (iid: string) => void
   highlightOf?: (iid: string) => Highlight
+  noteOf?: (iid: string) => CardNote | undefined
+}
+
+/**
+ * Notes on cards (Milestone 8): the real cost of a card in your hand when something changes it, storm
+ * and X previews, X spells, and how much a variable mana source would make now.
+ */
+function useNotes(game: GameState, viewer: P): Map<string, CardNote> {
+  const cards = useGameStore((s) => s.cards)
+  return useMemo(() => {
+    const out = new Map<string, CardNote>()
+    if (game.stage !== 'playing' || game.screen !== 'table') return out
+    for (const iid of game.players[viewer].zones.hand) {
+      const c = game.cards[iid]
+      if (!c || c.basic) continue
+      const change = costChange(game, iid, cards)
+      const preview = previewFor(game, iid, cards)
+      const printed = c.num ? (cards[c.num]?.cost ?? '') : ''
+      if (change) out.set(iid, { cost: formatCost(change.cost), tone: change.delta < 0 ? 'cheaper' : 'dearer', text: preview ?? undefined })
+      else if (preview) out.set(iid, { text: preview, tone: 'info' })
+      else if (parseCost(printed).x) out.set(iid, { text: 'X', tone: 'info' })
+    }
+    for (const p of [0, 1] as P[]) {
+      for (const iid of game.players[p].zones.battlefield) {
+        const n = manaPreview(game, iid, cards)
+        if (n !== null) out.set(iid, { text: `+${n} mana`, tone: 'mana' })
+      }
+    }
+    return out
+  }, [game, viewer, cards])
 }
 
 function Drop({ id, className, children, label }: { id: string; className: string; children: ReactNode; label?: string }) {
@@ -306,22 +360,52 @@ function Drop({ id, className, children, label }: { id: string; className: strin
   )
 }
 
-function BattleRow({ game, player, row, props, onDouble, draggable }: { game: GameState; player: P; row: Row | 'all'; props: CardProps; onDouble: (iid: string) => void; draggable?: boolean }) {
+/** The back row: lands on the left, noncreature artifacts on the right (Milestone 8). */
+function BackRow(p: { game: GameState; player: P; props: CardProps; onDouble: (iid: string) => void; draggable?: boolean }) {
+  return (
+    <div className="flex min-h-0 flex-1">
+      <BattleRow {...p} row="lands" className="flex-[3_1_0%]" />
+      <BattleRow {...p} row="artifacts" className="flex-[2_1_0%] border-l border-dashed border-slate-800" />
+    </div>
+  )
+}
+
+function BattleRow({
+  game,
+  player,
+  row,
+  props,
+  onDouble,
+  draggable,
+  className = 'flex-1',
+}: {
+  game: GameState
+  player: P
+  row: Row | 'all'
+  props: CardProps
+  onDouble: (iid: string) => void
+  draggable?: boolean
+  className?: string
+}) {
   const all = game.players[player].zones.battlefield.map((i) => game.cards[i]!).filter(Boolean)
   const free = all.filter((c) => !(c.attachedTo && game.cards[c.attachedTo]?.zone === 'battlefield'))
-  // One combined row on short screens: lands first, then everything else.
-  const hosts = row === 'all' ? [...free.filter((c) => c.row === 'lands'), ...free.filter((c) => c.row !== 'lands')] : free.filter((c) => c.row === row)
-  const firstMain = row === 'all' ? hosts.findIndex((c) => c.row !== 'lands') : -1
+  // One combined row on short screens: lands on the left, then creatures, then artifacts.
+  const rowOf = (c: CardInstance): Row => (c.row === 'lands' || c.row === 'artifacts' ? c.row : 'main')
+  const hosts =
+    row === 'all'
+      ? (['lands', 'main', 'artifacts'] as const).flatMap((r) => free.filter((c) => rowOf(c) === r))
+      : free.filter((c) => rowOf(c) === row)
+  const divider = (i: number) => row === 'all' && i > 0 && rowOf(hosts[i]!) !== rowOf(hosts[i - 1]!)
   const dropId = `${player}:battlefield:${row === 'all' ? 'auto' : row}`
-  const label = row === 'lands' ? 'Lands & mana rocks' : row === 'main' ? 'Creatures & other permanents' : 'Battlefield'
+  const label = row === 'lands' ? 'Lands' : row === 'artifacts' ? 'Artifacts' : row === 'main' ? 'Creatures & other permanents' : 'Battlefield'
   return (
-    <Drop id={dropId} label={`${game.players[player].name} ${label.toLowerCase()}`} className="flex min-h-0 flex-1 items-stretch gap-1 overflow-x-auto overflow-y-hidden px-2 py-1">
+    <Drop id={dropId} label={`${game.players[player].name} ${label.toLowerCase()}`} className={`flex min-h-0 min-w-0 ${className} items-stretch gap-1 overflow-x-auto overflow-y-hidden px-2 py-1`}>
       {hosts.length === 0 && <span className="self-center text-xs text-slate-700">{label}</span>}
       {hosts.map((c, i) => {
         const attachments = all.filter((a) => a.attachedTo === c.iid)
         return (
-          <div key={c.iid} className={`flex h-full shrink-0 ${i === firstMain && firstMain > 0 ? 'ml-2 border-l-2 border-slate-700 pl-2' : ''}`}>
-            <CardView {...props} iid={c.iid} highlight={props.highlightOf?.(c.iid)} draggable={draggable || c.controller === props.viewer} onDoubleClick={onDouble} className="z-10 h-full" />
+          <div key={c.iid} data-row={rowOf(c)} className={`flex h-full shrink-0 ${divider(i) ? 'ml-2 border-l-2 border-slate-700 pl-2' : ''}`}>
+            <CardView {...props} iid={c.iid} highlight={props.highlightOf?.(c.iid)} note={props.noteOf?.(c.iid)} draggable={draggable || c.controller === props.viewer} onDoubleClick={onDouble} className="z-10 h-full" />
             {attachments.map((a) => (
               <CardView key={a.iid} {...props} iid={a.iid} draggable={draggable || a.controller === props.viewer} onDoubleClick={onDouble} className="-ml-[12%] h-[82%] self-end opacity-95" />
             ))}
@@ -338,7 +422,7 @@ function HandStrip({ game, player, props, short, onDouble }: { game: GameState; 
     <Drop id={`${player}:hand`} label="Your hand" className={`flex min-h-0 ${short ? 'flex-[8_1_0%]' : 'flex-[7_1_0%]'} items-stretch gap-1 overflow-x-auto overflow-y-hidden border-t border-slate-800 bg-slate-900/70 px-2 py-1`}>
       <div data-testid="my-hand" className="contents">
         {hand.map((iid) => (
-          <CardView key={iid} {...props} iid={iid} highlight={props.highlightOf?.(iid)} onDoubleClick={onDouble} draggable className="h-full" />
+          <CardView key={iid} {...props} iid={iid} highlight={props.highlightOf?.(iid)} note={props.noteOf?.(iid)} onDoubleClick={onDouble} draggable className="h-full" />
         ))}
       </div>
       {hand.length === 0 && <span className="self-center text-xs text-slate-600">Your hand is empty</span>}
@@ -409,6 +493,7 @@ function PlayerBar({
           +5
         </button>
       </div>
+      <PoolChip game={game} player={player} mine={mine} />
       {!mine && (
         <span data-testid="opp-hand" className="flex h-9 shrink-0 items-center gap-1 rounded-lg bg-slate-800 px-2 text-sm text-slate-300" title="Cards in hand">
           <span className="flex h-7">
@@ -503,6 +588,20 @@ function CenterBar({
       <button type="button" onClick={() => dispatch({ type: 'game/nextPhase' })} className={`${btn} shrink-0 bg-slate-700 text-slate-100`}>
         Next ▸
       </button>
+      {(game.turnFlags?.['cast:all'] ?? 0) > 0 && (
+        <span
+          data-testid="storm-count"
+          className="flex min-h-11 shrink-0 items-center rounded-lg bg-violet-900/80 px-2 text-xs font-semibold text-violet-100"
+          title={`Spells cast this turn: ${game.players[0].name} ${game.turnFlags?.['cast:0'] ?? 0}, ${game.players[1].name} ${game.turnFlags?.['cast:1'] ?? 0}`}
+        >
+          ⚡ Storm {game.turnFlags?.['cast:all']}
+          {!short && !game.solo && (
+            <span className="ml-1 font-normal text-violet-300">
+              ({game.players[0].name} {game.turnFlags?.['cast:0'] ?? 0} · {game.players[1].name} {game.turnFlags?.['cast:1'] ?? 0})
+            </span>
+          )}
+        </span>
+      )}
       <button type="button" onClick={() => dispatch({ type: 'game/endTurn' })} className={`${btn} shrink-0 bg-amber-400 font-semibold text-slate-950`}>
         End turn
       </button>

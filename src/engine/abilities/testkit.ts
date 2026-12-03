@@ -23,6 +23,7 @@ export function table(cards: Cards): GameState {
   s.players[1].kept = true
   // Card tests check what cards do; the hand-off flow has its own tests (flow.test.ts).
   s.autoHandoffs = false
+  s.enforceMana = false // card tests cast freely; mana is tested in mana.test.ts
   return s
 }
 

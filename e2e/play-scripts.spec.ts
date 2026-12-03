@@ -58,6 +58,7 @@ test('scripted cards work as written at the table', async ({ page }, info) => {
   await importAndLock(page, 'Claude', 'Script test', DECK)
   await page.goto('./#/play/new')
   await page.getByTestId('setup-handoffs').uncheck() // these specs drive the stack and combat by hand
+  await page.getByTestId('setup-enforce-mana').uncheck() // and play cards without paying for them
   await page.getByRole('button', { name: 'Start match' }).click()
   await ready(page)
   await page.getByRole('button', { name: 'Play first' }).click()
@@ -73,7 +74,7 @@ test('scripted cards work as written at the table', async ({ page }, info) => {
   // --- Florian Triangle: its ability pays 1 life, sacrifices it and fetches a Swamp. ---
   await step(page, () => tutor(page, 'Florian Triangle'))
   const triangle = await iidOf(page, me, 'hand', 'Florian Triangle')
-  await step(page, () => menu(page, triangle, 'Play to battlefield'))
+  await step(page, () => menu(page, triangle, 'Put onto battlefield'))
   await step(page, () => menu(page, triangle, /^Search for a Swamp or Mountain card/))
   const decision = page.getByTestId('decision')
   await expect(decision.getByTestId('decision-prompt')).toHaveText('Search for a Swamp or Mountain card')
@@ -95,7 +96,7 @@ test('scripted cards work as written at the table', async ({ page }, info) => {
   for (const name of ['Haki Initiate', 'Fukurou', 'Thatch']) {
     await step(page, () => tutor(page, name))
     const iid = await iidOf(page, foe, 'hand', name)
-    await step(page, () => menu(page, iid, 'Play to battlefield'))
+    await step(page, () => menu(page, iid, 'Put onto battlefield'))
   }
   await step(page, () => tutor(page, 'Captain Kuro'))
   g = await game(page)
@@ -106,7 +107,7 @@ test('scripted cards work as written at the table', async ({ page }, info) => {
   // --- Kaku: choose which creature to destroy (a target prompt); lose 2 life. ---
   await step(page, () => tutor(page, 'Kaku'))
   const kaku = await iidOf(page, me, 'hand', 'Kaku')
-  await step(page, () => menu(page, kaku, 'Play to battlefield'))
+  await step(page, () => menu(page, kaku, 'Put onto battlefield'))
   await expect(decision.getByTestId('ask-target')).toBeVisible()
   const thatch = await iidOf(page, foe, 'battlefield', 'Thatch')
   await step(page, () => decision.locator(`[data-option="${thatch}"]`).click())
@@ -119,7 +120,7 @@ test('scripted cards work as written at the table', async ({ page }, info) => {
   // --- Brook: the other player must sacrifice a creature — the computer goes to them and comes back. ---
   await step(page, () => tutor(page, 'Brook'))
   const brook = await iidOf(page, me, 'hand', 'Brook')
-  await step(page, () => menu(page, brook, 'Play to battlefield'))
+  await step(page, () => menu(page, brook, 'Put onto battlefield'))
   await expect(page.getByTestId('pass-screen')).toBeVisible()
   expect(await holderName(page)).toBe(g.players[foe].name)
   await step(page, () => ready(page))
@@ -151,7 +152,7 @@ test('scripted cards work as written at the table', async ({ page }, info) => {
 
   // --- Morgans, Big News: look at the opponent's hand (only I see it), bottom a card, they draw. ---
   const morgans = await iidOf(page, me, 'hand', 'Morgans, Big News')
-  await step(page, () => menu(page, morgans, 'Play to battlefield'))
+  await step(page, () => menu(page, morgans, 'Put onto battlefield'))
   await step(page, () => decision.getByRole('button', { name: g.players[foe].name }).click())
   await expect(decision.getByTestId('ask-cards')).toBeVisible()
   const foeHand = (await game(page)).players[foe].zones.hand

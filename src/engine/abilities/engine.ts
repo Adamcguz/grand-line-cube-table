@@ -16,6 +16,7 @@ import {
   gameReducer,
   handoffsOn,
   instanceName,
+  manaEnforced,
   stackOrder,
   internals,
   other,
@@ -24,6 +25,9 @@ import { CtxImpl, Pause, makeRead, preventedBy } from './ctx'
 import { derivedStats, eachStatic, lostAbilities } from './derived'
 import { cardText, genericAbilities } from './generic'
 import { isPermanent } from '../deck'
+import { type Cost, adjustGeneric, formatCost, poolSize } from '../mana'
+import { parseAdd } from './dsl'
+import { abilityCost, affordable, autoTap, castCost, needsMana, payFromPool } from './costs'
 import { GRANTED, SCRIPTS, scriptFor } from './registry'
 import { MANUAL_REASON } from './scripts/MANUAL'
 import type { Ability, CastOption, Derived, SpellAbility } from './types'
@@ -41,7 +45,8 @@ export function abilitiesFor(c: CardInstance | undefined, cards: Cards, state?: 
   if (!c) return []
   if (lostAbilities(state, c)) return []
   const script = scriptFor(c)
-  const generic = genericAbilities(cardText(c, cards), c.spec?.name)
+  // A basic land taps for its colour like any other mana ability (Milestone 8).
+  const generic = genericAbilities(c.basic ? `{T}: Add {${c.basic}}.` : cardText(c, cards), c.spec?.name)
   const own = script?.abilities ?? []
   const out = [...own, ...generic.filter((g) => !own.some((a) => a.id === g.id))]
   const granted = new Set<string>(typeof c.memo?.grants === 'string' ? c.memo.grants.split(',') : [])
@@ -253,6 +258,8 @@ function processEvent(s: GameState, e: GameEvent, cards: Cards) {
   if (e.type === 'cast') {
     s.turnFlags ??= {}
     s.turnFlags[`cast:${e.controller}`] = (s.turnFlags[`cast:${e.controller}`] ?? 0) + 1
+    // The storm count: every player's spells this turn (copies aren't cast, so they don't count).
+    s.turnFlags['cast:all'] = (s.turnFlags['cast:all'] ?? 0) + 1
     if (!/\bCreature\b/.test(cardType(e.iid in s.cards ? s.cards[e.iid]! : ({} as CardInstance), cards))) s.turnFlags[`noncreature:${e.controller}`] = (s.turnFlags[`noncreature:${e.controller}`] ?? 0) + 1
   }
   // "Exiled until X leaves the battlefield" comes back (Impel Down Jailer).
@@ -550,10 +557,35 @@ export function playReducer(state: GameState, action: GameAction, cards: Cards):
     s.chainReturn = back
     const top = stackOrder(s).at(-1)
     if (top) s = playCore(s, { type: 'game/resolve', iid: top }, cards)
-    return afterAction(s)
+    return afterAction(s, cards)
   }
-  const next = playCore(state, action, cards)
-  if (next === state) return state
+  // Milestone 8: a spell or ability with a mana cost is paid from the pool first (or the action is refused).
+  let pre = state
+  const due = manaEnforced(state) && !state.pending && state.screen !== 'pass' ? manaDue(state, action, cards) : null
+  if (due && !due.later) {
+    const paid = clone(state)
+    if (!payFromPool(paid, due.player, due.cost, due.what, due.x)) {
+      if (!due.autoTap || !autoTap(paid, due.player, due.cost, cards, due.x) || !payFromPool(paid, due.player, due.cost, due.what, due.x)) return state
+    }
+    pre = paid
+  }
+  const next = playCore(pre, action, cards)
+  if (next === pre) return state
+  if (due?.later) {
+    next.payLater = { player: due.player, iid: due.iid, cost: due.cost, x: due.x, autoTap: due.autoTap, what: due.what, revert: state }
+    if (next.pending) next.pending.base.payLater = next.payLater
+  }
+  // The X chosen when casting goes with the spell (and an X ability with its source), for the script to read.
+  if ((action.type === 'game/cast' || action.type === 'game/activate') && action.x !== undefined) {
+    for (const g of [next, next.pending?.base]) {
+      const c = g?.cards[action.iid]
+      if (c) c.memo = { ...(c.memo ?? {}), x: action.x }
+    }
+  }
+  if (action.type === 'game/cast' && action.quick) {
+    next.quickResolve = action.iid
+    if (next.pending) next.pending.base.quickResolve = action.iid
+  }
   // A spell just went on the stack (cast from the menu, a drag or a cast option): open a window.
   if ((action.type === 'game/cast' || action.type === 'game/activate') && state.cards[action.iid]?.zone !== 'stack' && next.cards[action.iid]?.zone === 'stack') {
     next.windowFor = state.holder
@@ -561,12 +593,75 @@ export function playReducer(state: GameState, action: GameAction, cards: Cards):
     if (next.pending) next.pending.base.windowFor = state.holder
   }
   if (action.type === 'game/combatDamage') next.combatStep = 'done'
-  return afterAction(next)
+  return afterAction(next, cards)
+}
+
+/** What an action costs in mana, and who pays: a cast, a cast option or an activated ability. */
+function manaDue(state: GameState, action: GameAction, cards: Cards): { player: P; iid: string; cost: Cost; x: number; autoTap: boolean; what: string; later: boolean } | null {
+  if (action.type !== 'game/cast' && action.type !== 'game/activate') return null
+  const c = state.cards[action.iid]
+  if (!c) return null
+  const player = state.holder
+  const x = action.x ?? 0
+  const name = instanceName(c, cards)
+  if (action.type === 'game/cast') {
+    if (c.zone === 'stack' || c.zone === 'battlefield' || c.basic) return null
+    const cost = castCost(state, action.iid, cards, undefined, player)
+    return needsMana(cost) ? { player, iid: action.iid, cost, x, autoTap: !!action.autoTap, what: name, later: false } : null
+  }
+  const ab = usableAbilities(state, action.iid, cards).find((a) => a.id === action.ability)
+  if (!ab) return null
+  if (ab.kind === 'castOption') {
+    const cost = castCost(state, action.iid, cards, ab, player)
+    const later = ab.id === 'delve' || ab.id === 'convoke'
+    return needsMana(cost) ? { player, iid: action.iid, cost, x, autoTap: !!action.autoTap, what: `${name} (${ab.label.replace(/^Cast /, '').replace(/^with /, '')})`, later } : null
+  }
+  if (ab.kind !== 'activated') return null
+  const cost = abilityCost(state, action.iid, ab, cards)
+  return needsMana(cost) ? { player, iid: action.iid, cost, x, autoTap: !!action.autoTap, what: `${name}: ${ab.label}`, later: false } : null
+}
+
+/** Delve and convoke: the cards exiled and creatures tapped pay part of the cost. */
+function lowerForChoices(s: GameState, cost: Cost, c: CardInstance | undefined, cards: Cards): Cost {
+  if (!c) return cost
+  let out: Cost = { ...cost, pips: [...cost.pips] }
+  const delved = typeof c.memo?.delved === 'number' ? c.memo.delved : 0
+  if (delved) out = adjustGeneric(out, -delved)
+  const convoked = typeof c.memo?.convoked === 'string' && c.memo.convoked ? c.memo.convoked.split(',') : []
+  for (const iid of convoked) {
+    const ci = s.cards[iid]
+    const colors = ci?.num ? (cards[ci.num]?.color ?? '') : (ci?.spec?.color ?? '')
+    const k = out.pips.findIndex((p) => colors.includes(p))
+    if (k >= 0) out.pips.splice(k, 1)
+    else if (out.generic > 0) out = adjustGeneric(out, -1)
+  }
+  return out
 }
 
 /** After an action settles (no question waiting): open a response window or continue the stack. */
-function afterAction(s: GameState): GameState {
+function afterAction(s: GameState, cards: Cards): GameState {
   if (s.pending) return s
+  if (s.payLater) {
+    const due = s.payLater
+    s.payLater = null
+    const c = s.cards[due.iid]
+    const cost = lowerForChoices(s, due.cost, c, cards)
+    if (!payFromPool(s, due.player, cost, due.what, due.x) && !(due.autoTap && autoTap(s, due.player, cost, cards, due.x) && payFromPool(s, due.player, cost, due.what, due.x))) {
+      const back = clone(due.revert)
+      log(back, `${back.players[due.player].name} couldn't pay ${formatCost(cost, due.x)} for ${due.what}: the cast was undone`)
+      return back
+    }
+  }
+  if (s.quickResolve) {
+    const iid = s.quickResolve
+    s.quickResolve = null
+    const c = s.cards[iid]
+    // Nobody is asked to respond: a permanent spell resolves at once (it lands where it was dropped).
+    if (c?.zone === 'stack' && !handoffsOn(s) && stackOrder(s).at(-1) === iid && isPermanent({ type: cardType(c, cards) })) {
+      s.windowFor = null
+      return afterAction(playCore(s, { type: 'game/resolve', iid }, cards), cards)
+    }
+  }
   if (s.windowFor != null) {
     const caster = s.windowFor
     s.windowFor = null
@@ -737,36 +832,39 @@ export function canBlock(state: GameState, iid: string, cards: Cards): boolean {
  * Cards in `p`'s hand they could cast right now at instant speed (instants and flash) with
  * their untapped mana sources — a hint on the response screen, shown only to them.
  */
-export function castableNow(state: GameState, p: P, cards: Cards): string[] {
-  const sources = state.players[p].zones.battlefield.filter((i) => {
-    const c = state.cards[i]
-    return c && !c.tapped && (c.basic || abilitiesFor(c, cards, state).some((a) => a.id.startsWith('mana')))
-  })
-  const colorsOf = (i: string): string => {
-    const c = state.cards[i]!
-    if (c.basic) return c.basic
-    const text = cardText(c, cards)
-    const t = cardType(c, cards)
-    let out = ''
-    for (const [k, w] of [['W', 'Plains'], ['U', 'Island'], ['B', 'Swamp'], ['R', 'Mountain'], ['G', 'Forest']] as const) if (text.includes(`{${k}}`) || t.includes(w)) out += k
-    if (/any color/.test(text)) out = 'WUBRG'
-    return out
+/**
+ * How much mana a source whose output varies would make right now (Egghead Laboratory, Nami, Mink Shaman):
+ * its mana ability is tried on a copy of the table. Null for fixed sources (their text says it).
+ */
+export function manaPreview(state: GameState, iid: string, cards: Cards): number | null {
+  const c = state.cards[iid]
+  if (!c || c.zone !== 'battlefield' || c.tapped || c.basic) return null
+  const ab = abilitiesFor(c, cards, state).find((a): a is Extract<Ability, { kind: 'activated' }> => a.kind === 'activated' && !!a.mana && !parseAdd(a.mana))
+  if (!ab) return null
+  let s: GameState = { ...state, enforceMana: false, holder: c.controller, screen: 'table', pending: null }
+  const before = poolSize(state.players[c.controller].pool)
+  s = playReducer(s, { type: 'game/activate', iid, ability: ab.id }, cards)
+  for (let k = 0; k < 4 && s.pending; k++) {
+    const ask = s.pending.ask
+    s = playReducer(s, { type: 'game/answer', value: ask.kind === 'number' ? ask.max : ask.kind === 'color' ? ask.options[0] : ask.kind === 'yesNo' ? true : null }, cards)
   }
-  const pools = sources.map(colorsOf)
+  return poolSize(s.players[c.controller].pool) - before
+}
+
+/** The note a card in hand shows (storm copies, El Thor's X): from its script's `preview`. */
+export function previewFor(state: GameState, iid: string, cards: Cards): string | null {
+  const c = state.cards[iid]
+  const fn = c ? scriptFor(c)?.preview : undefined
+  return fn ? fn(makeRead(state, cards, iid, c!.owner)) : null
+}
+
+export function castableNow(state: GameState, p: P, cards: Cards): string[] {
+  // Milestone 8: what they could pay for now, with floating mana and their untapped sources, at its real cost.
   return state.players[p].zones.hand.filter((i) => {
     const c = state.cards[i]
     const card = c?.num ? cards[c.num] : undefined
     if (!card) return false
     const instant = /\bInstant\b/.test(card.type) || /(^|\.\s|,\s)Flash\b/.test(card.text)
-    if (!instant || card.manaValue > sources.length) return false
-    // Each colored pip needs a different source that makes that color.
-    const pips = (card.cost.match(/\{([WUBRG])\}/g) ?? []).map((m) => m[1]!)
-    const used = new Set<number>()
-    return pips.every((pip) => {
-      const k = pools.findIndex((pool, n) => !used.has(n) && pool.includes(pip))
-      if (k < 0) return false
-      used.add(k)
-      return true
-    })
+    return instant && affordable(state, p, castCost(state, i, cards, undefined, p), cards) !== 'no'
   })
 }

@@ -4,7 +4,7 @@
 
 import type { Card } from '../cards'
 import type { CardInstance, P } from '../game'
-import { entersSelf } from './dsl'
+import { entersSelf, makeMana } from './dsl'
 import type { Ability } from './types'
 
 const BASIC_TYPES = ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest']
@@ -18,8 +18,9 @@ export function genericAbilities(text: string, tokenName?: string): Ability[] {
       kind: 'activated',
       label: 'Sacrifice for one mana of any color',
       cost: '{T}, Sacrifice',
+      mana: 'Add one mana of any color',
       pay: (x) => x.sacrifice(x.self),
-      effect: (x) => x.log(`${x.state.players[x.me].name} added one mana of any color`),
+      effect: (x) => makeMana(x, 'Add one mana of any color'),
     })
   }
   if (tokenName === 'Food') {
@@ -179,12 +180,31 @@ export function genericAbilities(text: string, tokenName?: string): Ability[] {
         const gy = x.zone(x.me, 'graveyard').filter((i) => i !== x.self)
         const ex = x.choose('Delve: exile any number of cards from your graveyard (each pays for {1})', gy, { min: 0, max: gy.length })
         for (const i of ex) x.exile(i)
+        x.memo(x.self, 'delved', ex.length)
         x.log(`Delve: exiled ${ex.length} card${ex.length === 1 ? '' : 's'}`)
       },
     })
   }
 
-  // Mana abilities: on the honor system, the button taps the card and logs the mana.
+  // Convoke: each creature tapped while casting pays for {1} or one mana of its color.
+  if (/(^|\.\s)Convoke\./.test(text)) {
+    out.push({
+      id: 'convoke',
+      kind: 'castOption',
+      label: 'Cast with convoke',
+      cost: 'Tap creatures you control to help pay',
+      zones: ['hand'],
+      pay: (x) => {
+        const ready = x.creatures(x.me).filter((i) => !x.inst(i)?.tapped)
+        const tapped = x.choose('Convoke: tap any number of your creatures (each pays for {1} or one mana of its color)', ready, { min: 0, max: ready.length })
+        for (const i of tapped) x.tap(i)
+        x.memo(x.self, 'convoked', tapped.join(','))
+        x.log(`Convoke: tapped ${tapped.length} creature${tapped.length === 1 ? '' : 's'}`)
+      },
+    })
+  }
+
+  // Mana abilities: the button taps the card and adds the mana to the pool (Milestone 8).
   for (const m of text.matchAll(/(?:^|[.(]\s*)\{T\}(, Pay (\d+) life)?: (Add [^.)]+)[.)]/g)) {
     const life = m[2] ? Number(m[2]) : 0
     const what = m[3]!
@@ -194,12 +214,13 @@ export function genericAbilities(text: string, tokenName?: string): Ability[] {
       kind: 'activated',
       label: `Tap: ${what.replace(/^Add/, 'add')}`,
       cost: life ? `{T}, Pay ${life} life` : '{T}',
+      mana: what,
       pay: (x) => {
         if (x.inst(x.self)?.tapped) throw new Error('already tapped')
         x.tap(x.self)
         if (life) x.loseLife(x.me, life)
       },
-      effect: (x) => x.log(`${x.state.players[x.me].name} tapped ${x.name(x.self)}: ${what.replace(/^Add/, 'added')}`),
+      effect: (x) => makeMana(x, what),
     })
   }
 

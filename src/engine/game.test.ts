@@ -224,7 +224,7 @@ describe('card actions', () => {
     let s = started()
     s = act(s, { type: 'game/createToken', player: 1, token: treasure, count: 2 })
     const t = s.players[1].zones.battlefield[0]!
-    expect(s.cards[t]!.row).toBe('lands')
+    expect(s.cards[t]!.row).toBe('artifacts')
     s = act(s, { type: 'game/move', iid: t, to: 'graveyard' })
     expect(s.cards[t]).toBeUndefined()
     expect(checkIntegrity(s)).toEqual([])

@@ -1,7 +1,8 @@
 // Green cards (Milestone 6, batch 5). `text` is the card's text when the script was written.
 
+import type { Color } from '../../mana'
 import type { GameEvent, P } from '../../game'
-import { act, attacksSelf, blockedSelf, blocksSelf, bothPlayers, combatDamagePlayerSelf, dies, entersSelf, etb, landfall, loyalty, mv, nakama, spell, tapAbility, tgt, tgtIn, trig, yourUpkeep } from '../dsl'
+import { act, attacksSelf, blockedSelf, blocksSelf, bothPlayers, combatDamagePlayerSelf, dies, entersSelf, etb, landfall, loyalty, makeMana, manaOf, mv, nakama, spell, tapAbility, tgt, tgtIn, trig, yourUpkeep } from '../dsl'
 import type { Ctx, ReadCtx, Script } from '../types'
 import { cardType, graveyardTypes, isCreatureCard, isInstantOrSorcery, lookTopPick, pickTargets, pname, tok } from './common'
 
@@ -244,10 +245,9 @@ export const greenScripts: Script[] = [
   {
     num: '320', // Grand Line Chord
     text: "Convoke. Search your library for a creature card with mana value X or less, put it onto the battlefield, then shuffle.",
-    reminders: ['Convoke: your creatures can tap to help pay'],
     abilities: [
       spell('Search for a creature with mana value X or less', (x) => {
-        const n = x.number('X', 0, 15)
+        const n = x.xPaid() ?? x.number('X', 0, 15)
         searchToBattlefield(x, `Search for a creature card with mana value ${n} or less`, (i) => isCreatureCard(x, i) && mv(x, i) <= n)
       }),
     ],
@@ -257,7 +257,7 @@ export const greenScripts: Script[] = [
     text: "Search your library for a creature card with mana value X or less that's green or a Pirate, put it onto the battlefield, then shuffle.",
     abilities: [
       spell('Search for a green or Pirate creature with mana value X or less', (x) => {
-        const n = x.number('X', 0, 15)
+        const n = x.xPaid() ?? x.number('X', 0, 15)
         searchToBattlefield(x, `Search for a green or Pirate creature card with mana value ${n} or less`, (i) => isCreatureCard(x, i) && mv(x, i) <= n && (isGreen(x, i) || cardType(x, i, 'Pirate')))
       }),
     ],
@@ -351,8 +351,9 @@ export const greenScripts: Script[] = [
     abilities: [
       tapAbility('mana', 'Tap: add {G} for each Forest and each other Mink you control', '{T}', (x) => {
         const n = x.battlefield(x.me).filter((i) => x.is(i, 'Forest') || (i !== x.self && x.is(i, 'Mink'))).length
-        x.log(`${pname(x, x.me)} tapped Mink Shaman: added ${n ? `{${'G}{'.repeat(n - 1)}G}` : 'nothing'}`)
-      }),
+        if (n) x.addMana(x.me, manaOf('G', n))
+        else x.log('Mink Shaman: no Forests or other Minks, no mana')
+      }, { mana: 'Add {G} for each Forest and each other Mink you control' }),
     ],
   },
   {
@@ -405,7 +406,7 @@ export const greenScripts: Script[] = [
   {
     num: '339', // Ohm, Sky Island Priest
     text: "Landfall: Add one mana of any color.",
-    abilities: [trig('landfall', 'Landfall: add one mana of any color', landfall, (x) => x.log(`${pname(x, x.me)} added one mana of any color (Ohm)`))],
+    abilities: [trig('landfall', 'Landfall: add one mana of any color', landfall, (x) => makeMana(x, 'Add one mana of any color'))],
   },
   {
     num: '340', // Pedro, Guardian of Zou
@@ -449,8 +450,9 @@ export const greenScripts: Script[] = [
     abilities: [
       trig('landfall', 'Landfall: add one mana', landfall, (x) => {
         const n = x.bumpTurnFlag(`eel:${x.self}`)
-        const color = n > 2 ? x.random(['W', 'U', 'B', 'R', 'G'], 1)[0] : null
-        x.log(color ? `${pname(x, x.me)} added {${color}} (random — Sea Forest Eel)` : `${pname(x, x.me)} added one mana of any color (Sea Forest Eel)`)
+        const color = n > 2 ? (x.random(['W', 'U', 'B', 'R', 'G'], 1)[0] as Color) : null
+        if (color) x.log('Sea Forest Eel: a random color')
+        x.addMana(x.me, [color ?? x.chooseColor('Sea Forest Eel: add which color?', ['W', 'U', 'B', 'R', 'G'])])
       }),
     ],
   },
@@ -619,7 +621,7 @@ export const greenScripts: Script[] = [
         const n = x.number('How much life do you pay now? (1 life = {C})', 0, Math.max(0, x.life(x.me)))
         if (!n) return
         x.loseLife(x.me, n)
-        x.log(`${pname(x, x.me)} added ${n} colorless mana`)
+        x.addMana(x.me, manaOf('C', n))
         const bonus = Math.floor(n / 4)
         if (bonus) for (const c of x.creatures(x.me)) x.pump(c, bonus, 0)
       }),
@@ -654,7 +656,7 @@ export const greenScripts: Script[] = [
     text: "Look at the top X cards of your library. Put all permanent cards with mana value X or less from among them onto the battlefield. Put the rest into your graveyard.",
     abilities: [
       spell('Top X: permanents with mana value X or less onto the battlefield', (x) => {
-        const n = x.number('X', 0, x.zone(x.me, 'library').length)
+        const n = x.xPaid() ?? x.number('X', 0, x.zone(x.me, 'library').length)
         const top = x.zone(x.me, 'library').slice(0, n)
         const isPerm = (i: string) => /\b(Creature|Artifact|Enchantment|Planeswalker|Land|Battle)\b/.test(x.card(i)?.type ?? (x.inst(i)?.basic ? 'Land' : ''))
         const put = top.filter((i) => isPerm(i) && mv(x, i) <= n)

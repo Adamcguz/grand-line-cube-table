@@ -59,6 +59,8 @@ export interface MatchSetup {
   freeMulligan: boolean
   /** Hand the computer over by itself after spells and attacks (Milestone 7). Default on. */
   autoHandoffs?: boolean
+  /** Spells and abilities are paid from floating mana (Milestone 8). Default on. */
+  enforceMana?: boolean
 }
 
 function newGame(m: Pick<Match, 'id' | 'players' | 'games' | 'freeMulligan' | 'practice'>, seed: number, chooser: P, cards: CardIndex): GameState {
@@ -91,6 +93,7 @@ export function createMatch(setup: MatchSetup, cards: CardIndex): Match {
   const base = { id: setup.id, players, games: [], freeMulligan: setup.freeMulligan, practice }
   const game = newGame(base, Math.floor(rng.next() * 2 ** 32), chooser, cards)
   if (setup.autoHandoffs === false) game.autoHandoffs = false
+  if (setup.enforceMana === false) game.enforceMana = false
   game.log.unshift({ turn: 0, text: practice ? 'Practice table' : `Game 1 — coin flip: ${players[chooser]!.name} chooses play or draw` })
   return {
     ...base,
@@ -128,7 +131,8 @@ function startNextGame(m: Match, cards: CardIndex): Match {
   const chooser: P = last && last.winner !== null ? other(last.winner) : 0
   const rng = createRng(m.seed)
   const game = newGame(m, Math.floor(rng.next() * 2 ** 32), chooser, cards)
-  if (m.game.autoHandoffs === false) game.autoHandoffs = false // the setting carries over to the next game
+  if (m.game.autoHandoffs === false) game.autoHandoffs = false // the settings carry over to the next game
+  if (m.game.enforceMana === false) game.enforceMana = false
   game.log.unshift({ turn: 0, text: `Game ${m.games.length + 1} — ${m.players[chooser]!.name} lost the last game and chooses play or draw` })
   return { ...m, game, stage: 'game', seed: rng.state() }
 }

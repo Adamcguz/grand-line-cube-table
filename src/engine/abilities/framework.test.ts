@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { CtxImpl, preventedBy } from './ctx'
 import { lethalCreatures, proposeCombatDamage, usableAbilities } from './engine'
-import { N, P_, act, cards, d, enter, fresh, life, ok, phase, use, where, zone } from './goldens'
+import { N, P_, act, ans, cards, d, enter, fresh, life, ok, phase, pool, use, where, zone } from './goldens'
 
 const ctx = (s: ReturnType<typeof fresh>, self: string, me: 0 | 1 = 0) => new CtxImpl(s, cards, { num: s.cards[self]?.num ?? '', ability: 't', source: self, controller: me }, [])
 const walker = () => {
@@ -137,12 +137,17 @@ describe('abilities read from text', () => {
     expect(zone(s, 0, 'hand')).toHaveLength(1)
   })
 
-  it('Mana abilities tap the card and log the mana', () => {
+  it('Mana abilities tap the card and add the mana to the pool (a colour choice asks)', () => {
     let s = fresh()
     const blue = P_(s, 'All Blue', 0)
-    s = use(s, blue, 'mana')
+    s = act(s, { type: 'game/activate', iid: blue, ability: 'mana' })
+    expect(s.pending?.ask).toMatchObject({ kind: 'color', options: ['W', 'B', 'G'] })
+    s = ans(s, 'G')
     expect(s.cards[blue]!.tapped).toBe(true)
-    expect(s.log.at(-1)!.text).toMatch(/added \{W\}, \{B\}, or \{G\}/)
+    expect(pool(s)).toBe('{G}')
+    const island = P_(s, 'basic:U', 0)
+    s = use(s, island, 'mana')
+    expect(pool(s)).toBe('{U}{G}')
   })
 
   it('Kicker is a cast option that remembers it was kicked', () => {

@@ -1,4 +1,6 @@
 // Golden tests: blue cards (Milestone 6, batch 2).
+import { castCost } from './costs'
+import { formatCost } from '../mana'
 import { describe, expect, it } from 'vitest'
 import { usableAbilities } from './engine'
 import { SCRIPTS } from './registry'
@@ -11,7 +13,7 @@ const arrangeAll = (s: ReturnType<typeof fresh>) => (s.pending?.ask.kind === 'ar
 describe('blue', () => {
   it('#074 Aqua Laguna: target player mills two and draws; Storm copies it', () => {
     let s = fresh()
-    s.turnFlags = { 'cast:0': 1 } // one spell cast before it this turn
+    s.turnFlags = { 'cast:1': 1, 'cast:all': 1 } // one spell (the opponent's) cast before it this turn: storm counts everyone's
     const iid = P_(s, 'Aqua Laguna', 0, 'hand')
     s = act(s, { type: 'game/cast', iid })
     s = ans(s, 'player:1')
@@ -255,7 +257,11 @@ describe('blue', () => {
     ;({ s } = enter(s, 'Iceburg'))
     s = ans(s, [a])
     expect(where(s, a)).toBe('hand')
-    expect(SCRIPTS.get(N('Iceburg'))!.reminders).toHaveLength(1)
+    // Artifact and Vehicle spells cost {1} less (Milestone 8).
+    const shogun = P_(s, 'Franky Shogun', 0, 'hand')
+    expect(formatCost(castCost(s, shogun, cards))).toBe('{7}') // {8}, −1 for Iceburg (no artifacts yet for affinity)
+    P_(s, 'Flame Dial')
+    expect(formatCost(castCost(s, shogun, cards))).toBe('{6}') // and −1 affinity
   })
 
   it('#097 Ito Ito Puppet Strings: control the enchanted creature; it goes back when the Aura leaves', () => {

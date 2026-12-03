@@ -137,8 +137,8 @@ export function CombatBar({ game, combat, short }: { game: GameState; combat: Re
   return (
     <div
       data-testid={mode === 'attack' ? 'attack-bar' : 'block-bar'}
-      className="absolute inset-x-2 z-30 mx-auto flex max-w-3xl flex-wrap items-center gap-2 rounded-xl bg-slate-900/95 px-3 py-2 text-sm text-slate-100 shadow-2xl ring-1 ring-amber-400/60"
-      style={{ bottom: short ? '24%' : '22%' }}
+      // In the layout, between your battlefield and your bar, so it never covers your life or library (Milestone 8).
+      className={`z-30 mx-2 flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-slate-900/95 px-3 ${short ? 'py-0.5' : 'py-1.5'} text-sm text-slate-100 shadow-2xl ring-1 ring-amber-400/60`}
     >
       {mode === 'attack' ? (
         <>

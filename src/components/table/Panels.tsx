@@ -69,12 +69,15 @@ export function CardMenu({
   viewer,
   onClose,
   onAttachMode,
+  request,
 }: {
   game: GameState
   iid: string
   viewer: P
   onClose: () => void
   onAttachMode: (iid: string) => void
+  /** Casts and abilities go through here: they're paid from the pool, or the pay bar asks (Milestone 8). */
+  request?: (a: GameAction) => void
 }) {
   const dispatch = useDispatch()
   const cards = useCards()
@@ -86,7 +89,8 @@ export function CardMenu({
   const visible = visibleTo(game, viewer, iid)
   const title = visible ? instanceName(c, cards) : 'Hidden card'
   const run = (a: GameAction) => {
-    dispatch(a)
+    if (request && (a.type === 'game/cast' || a.type === 'game/activate')) request(a)
+    else dispatch(a)
     onClose()
   }
   const move = (to: Zone, extra: Partial<Extract<GameAction, { type: 'game/move' }>> = {}) => run({ type: 'game/move', iid, to, ...extra })
@@ -197,7 +201,9 @@ export function CardMenu({
     add('Drop attachments', () => run({ type: 'game/dropAttachments', iid }), Object.values(game.cards).some((x) => x.attachedTo === iid))
     add(c.noUntap ? 'Will untap normally' : "Doesn't untap next untap", () => run({ type: 'game/toggleNoUntap', iid }))
     add(`Give control to ${game.players[opp].name}`, () => run({ type: 'game/setController', iid, to: opp }), !game.solo)
-    add(c.row === 'lands' ? 'Move to creatures row' : 'Move to lands row', () => move('battlefield', { row: c.row === 'lands' ? 'main' : 'lands' }))
+    add('Move to the lands row', () => move('battlefield', { row: 'lands' }), c.row !== 'lands')
+    add('Move to the creatures row', () => move('battlefield', { row: 'main' }), c.row === 'lands' || c.row === 'artifacts')
+    add('Move to the artifacts row', () => move('battlefield', { row: 'artifacts' }), c.row !== 'artifacts')
     add('Copy (token)', () => run({ type: 'game/copyCard', iid }))
     add(c.faceDown ? 'Turn face up' : 'Turn face down', () => run({ type: 'game/flipFaceDown', iid }))
     add('Upkeep reminder…', () => {
@@ -206,8 +212,8 @@ export function CardMenu({
     })
   }
   if (z === 'hand') {
-    add('Play to battlefield', () => move('battlefield'))
     add('Cast (to the stack)', () => run({ type: 'game/cast', iid }))
+    add('Put onto battlefield (not cast)', () => move('battlefield'))
   }
   if (z === 'stack') {
     add('Resolve', () => run({ type: 'game/resolve', iid }))
@@ -654,6 +660,9 @@ export function MoreSheet({ game, onClose, onToken }: { game: GameState; onClose
         </button>
         <button type="button" className={sheetBtn} onClick={() => run({ type: 'game/addExtraTurn', player: me })}>
           Extra turn for me
+        </button>
+        <button type="button" data-testid="toggle-enforce-mana" className={sheetBtn} onClick={() => run({ type: 'game/toggleEnforceMana' })}>
+          Enforce mana costs: {game.enforceMana === false ? 'off' : 'on'}
         </button>
         {!game.solo && (
           <>

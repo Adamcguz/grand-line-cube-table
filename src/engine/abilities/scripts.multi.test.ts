@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { lethalCreatures, usableAbilities } from './engine'
 import { SCRIPTS } from './registry'
-import { N, P_, act, ans, answerAll, cards, cast, d, endTurn, enter, fresh, hit, life, mv, ok, phase, pt, tokens, use, where, zone } from './goldens'
+import { N, P_, act, ans, answerAll, cards, cast, d, endTurn, enter, fresh, hit, life, mv, ok, phase, pt, tokens, use, where, zone, pool } from './goldens'
 
 const BIG = 'Sandersonia' // 3/4 legendary, reach, deathtouch
 const SMALL = 'Mink Courier' // 1/1
@@ -399,7 +399,7 @@ describe('multicolor', () => {
   it('#406 Monkey D. Dragon: the first instant or sorcery has storm; end step bounce', () => {
     let s = fresh()
     P_(s, 'Monkey D. Dragon')
-    s.turnFlags = { 'cast:0': 1 }
+    s.turnFlags = { 'cast:0': 1, 'cast:all': 1 }
     s = act(s, { type: 'game/cast', iid: P_(s, 'Thunder Tempo', 0, 'hand') })
     expect(zone(s, 0, 'stack')).toHaveLength(2)
     const t = P_(s, BIG, 1)
@@ -432,8 +432,8 @@ describe('multicolor', () => {
     s = act(s, { type: 'game/cast', iid: P_(s, 'Thunder Tempo', 0, 'hand') })
     expect(pt(s, n)).toBe('1/4')
     expect(life(s, 1)).toBe(19)
-    s = use(s, n, 'mana')
-    expect(s.log.at(-1)!.text).toMatch(/added 1 mana/)
+    s = use(s, n, 'mana', [0])
+    expect(pool(s)).toBe('{R}')
   })
 
   it('#411 Nefertari Vivi: Nakama scry 1 and gain 2', () => {

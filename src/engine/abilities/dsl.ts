@@ -1,6 +1,7 @@
 // Small helpers for writing card scripts. No imports from the engine, so scripts stay simple.
 
 import type { GameEvent, P, TokenSpec } from '../game'
+import type { Color } from '../mana'
 import type { ReadCtx, Target } from './types'
 
 export const TREASURE: TokenSpec = { name: 'Treasure', type: 'Token Artifact — Treasure', pt: '', text: '{T}, Sacrifice this artifact: Add one mana of any color.' }
@@ -117,3 +118,45 @@ export type { Ability }
 export const blocksSelf = (e: GameEvent, x: ReadCtx) => e.type === 'blocks' && e.iid === x.self
 /** "Whenever this becomes blocked" */
 export const blockedSelf = (e: GameEvent, x: ReadCtx) => e.type === 'blocks' && e.blocking === x.self
+
+// ----- mana (Milestone 8) -----
+
+/** What an "Add …" phrase makes: fixed mana, or N mana each picked from these colours. */
+export interface ManaMake {
+  fixed: Color[]
+  /** Each of `picks` mana is one of `options`; `same` = all of one colour ("three mana of any one color"). */
+  options: Color[]
+  picks: number
+  same?: boolean
+}
+
+const ANY: Color[] = ['W', 'U', 'B', 'R', 'G']
+const WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5 }
+
+/** Reads a fixed "Add …" phrase ("Add {R} or {W}", "Add {C}{C}", "Add three mana of any one color"). Null when it varies. */
+export function parseAdd(what: string): ManaMake | null {
+  const t = what.replace(/^Add\s+/i, '').trim()
+  let m = /^(one|two|three|four|five) mana of any (one )?colou?r$/i.exec(t)
+  if (m) return { fixed: [], options: ANY, picks: WORDS[m[1]!.toLowerCase()]!, same: !!m[2] }
+  m = /^(\{[WUBRGC]\}(?:, )?)+(?:,? or \{[WUBRGC]\})$/.exec(t)
+  if (m) return { fixed: [], options: [...t.matchAll(/\{([WUBRGC])\}/g)].map((x) => x[1] as Color), picks: 1 }
+  if (/^(\{[WUBRGC]\})+$/.test(t)) return { fixed: [...t.matchAll(/\{([WUBRGC])\}/g)].map((x) => x[1] as Color), options: [], picks: 0 }
+  return null
+}
+
+/** Carries out an "Add …" phrase: fixed mana goes straight in, a choice asks for the colour. */
+export function makeMana(x: Ctx, what: string): void {
+  const m = parseAdd(what)
+  if (!m) return x.log(`${x.state.players[x.me].name}: ${what} (add it to the pool by hand)`)
+  const out = [...m.fixed]
+  if (m.picks) {
+    if (m.same) {
+      const c = x.chooseColor(`${x.name(x.self)}: ${m.picks} mana of which color?`, m.options)
+      for (let i = 0; i < m.picks; i++) out.push(c)
+    } else for (let i = 0; i < m.picks; i++) out.push(x.chooseColor(`${x.name(x.self)}: add which color?${m.picks > 1 ? ` (${i + 1} of ${m.picks})` : ''}`, m.options))
+  }
+  x.addMana(x.me, out)
+}
+
+/** N mana of one fixed colour ("{U} for each artifact you control"). */
+export const manaOf = (c: Color, n: number): Color[] => Array(Math.max(0, n)).fill(c)
