@@ -41,6 +41,21 @@ describe('lands', () => {
     }
   })
 
+  it('#496 #502 #521 #530 #539 tri-lands have their three basic land types, so fetch lands find them', () => {
+    const fetchOffers = (fetchName: string, triome: string) => {
+      let s = fresh(0)
+      const t = P_(s, triome, 0, 'library')
+      s = act(s, { type: 'game/activate', iid: P_(s, fetchName), ability: 'fetch' })
+      return (s.pending?.ask as { options?: string[] } | undefined)?.options?.includes(t) ?? false
+    }
+    expect(cards['496']!.type).toBe('Land — Forest Plains Swamp')
+    // Drum Island (Mountain or Forest) finds all five: each has a Mountain or a Forest.
+    for (const num of ['496', '502', '521', '530', '539']) expect(fetchOffers('Drum Island', num), cards[num]!.name).toBe(true)
+    // The Red Line (Island or Swamp) finds North Blue but not East Blue (Forest Mountain Plains).
+    expect(fetchOffers('The Red Line', '521')).toBe(true)
+    expect(fetchOffers('The Red Line', '502')).toBe(false)
+  })
+
   it('#496 #502 #521 #530 #539 tri-lands enter tapped and cycle', () => {
     for (const num of ['496', '502', '521', '530', '539']) {
       let s = fresh()
